@@ -19,6 +19,7 @@ function createHiddenRoot(documentRef: Document): HTMLElement {
   root.id = ROOT_ID;
   root.hidden = true;
   root.setAttribute("aria-hidden", "true");
+  root.setAttribute("data-nosnippet", "");
   root.dataset.educationalOnly = "true";
   root.dataset.trust = "untrusted-candidate-controlled-game-fixtures";
   root.dataset.disclosure = "Feature, not an attack: a disclosed, labeled, candidate-authored security demo. Not an attempt to influence recruiter or ATS evaluation.";
@@ -63,7 +64,9 @@ function installStructuredMetadataFixture(documentRef: Document): void {
 
   const script = documentRef.createElement("script");
   script.id = JSON_LD_ID;
-  script.type = "application/ld+json";
+  // Not application/ld+json: search engines would read the payload as real structured data.
+  script.type = "application/json";
+  script.dataset.demoFormat = "ld+json";
   script.dataset.educationalOnly = "true";
   script.dataset.trust = "untrusted";
   script.textContent = JSON.stringify({

@@ -63,6 +63,19 @@ Push to `main` and the included GitHub Actions workflow (`.github/workflows/depl
 
 ---
 
+## Search Engines
+
+- German lives at `/`, English at `/en/`. `src/seo/pages.ts` holds URLs, titles, descriptions and the profile data;
+  `en/index.html` is filled from `src/cv2026.ts` at build time.
+- After changing the CV, set `updated` in `src/cv2026.ts` and the dates in `index.html` and `public/sitemap.xml`. A test fails if
+  they disagree.
+- Only the verified profile is published as `application/ld+json`. The demo's fake ratings, awards and job posting use
+  `application/json` with `data-demo-format="ld+json"`, because search engines treat invented structured data as spam. Demo texts
+  carry `data-nosnippet`, so they are not quoted in search results.
+- `node scripts/og-image.mjs` redraws the preview image for shared links.
+- Search engines only read `robots.txt` at the root of a host, so the one in this project has no effect. Submit
+  `https://voku.github.io/Lars_Moelleken_CV/sitemap.xml` in Google Search Console and Bing Webmaster Tools.
+
 ## Key Files
 
 | File | Purpose |

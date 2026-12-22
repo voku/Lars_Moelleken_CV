@@ -86,7 +86,7 @@ export function StandardAiShowcaseSection({ onOpenLab }: StandardAiShowcaseSecti
         </article>
       </div>
 
-      <section aria-labelledby="injection-gallery-heading">
+      <section aria-labelledby="injection-gallery-heading" data-nosnippet="">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-xs font-mono uppercase tracking-wide text-slate-500">Candidate-controlled attack catalog</p>

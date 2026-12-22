@@ -30,6 +30,8 @@ export interface CvProjectGroup {
 }
 
 export const CV_2026 = {
+  /** Day of the last real change to the CV content. Search engines read it, so only change it together with the CV. */
+  updated: "2026-07-24",
   person: {
     name: "Lars Moelleken",
     headline: "Senior PHP Developer & Software Architect",

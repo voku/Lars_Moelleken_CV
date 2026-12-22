@@ -43,7 +43,7 @@ if (staticMirror) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <CvI18nProvider>
+    <CvI18nProvider initialLocale={document.documentElement.lang === "en" ? "en" : "de"}>
       <App />
     </CvI18nProvider>
   </StrictMode>,

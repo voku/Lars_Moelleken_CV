@@ -1,13 +1,30 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
-import {defineConfig, loadEnv} from 'vite';
+import {defineConfig, loadEnv, type Plugin} from 'vite';
+import {profilePageJsonLd, renderEnglishCv} from './src/seo/pages';
+
+/** Fills `en/index.html` from the CV data. The German page is written by hand in `index.html`. */
+const englishPage: Plugin = {
+  name: 'english-page',
+  transformIndexHtml: {
+    order: 'pre',
+    handler: (html) => html
+      .replace('<!--profile-json-ld-->', () => `<script type="application/ld+json">${JSON.stringify(profilePageJsonLd('en'))}</script>`)
+      .replace('<!--static-cv-->', renderEnglishCv),
+  },
+};
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
   return {
     base: '/Lars_Moelleken_CV/',
-    plugins: [react(), tailwindcss()],
+    plugins: [react(), tailwindcss(), englishPage],
+    build: {
+      rollupOptions: {
+        input: [path.resolve(__dirname, 'index.html'), path.resolve(__dirname, 'en/index.html')],
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
