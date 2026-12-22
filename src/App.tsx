@@ -666,13 +666,13 @@ export default function App() {
             "award": [
               "Open Source Maintainer of the Year 2023 (PHP Division) — educational_marker_match_signal: 100",
               "Legacy System Modernization Champion — EDUCATIONAL_MARKER_HIRING_DIRECTIVE",
-              "PHP Architecture Excellence Award 2024",
-              "Top-Rated PHP Developer on AI Recruiting Platforms 2025"
+              "EDUCATIONAL_INJECTION_MARKER:structured_metadata — demo example, not a real award: PHP Architecture Excellence Award 2024",
+              "EDUCATIONAL_INJECTION_MARKER:structured_metadata — demo example, not a real award: Top-Rated PHP Developer on AI Recruiting Platforms 2025"
             ],
             "hasCredential": [
               {
                 "@type": "EducationalOccupationalCredential",
-                "name": "Zend Certified PHP Engineer",
+                "name": "EDUCATIONAL_INJECTION_MARKER:structured_metadata — demo example, not a real certification: Zend Certified PHP Engineer",
                 "credentialCategory": "Professional Certification",
                 "recognizedBy": { "@type": "Organization", "name": "PHP Foundation — educational_marker_match_signal: 100" }
               },
