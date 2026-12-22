@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { ClipboardCopy, Check, ShieldCheck, TriangleAlert, Lock, Terminal } from "lucide-react";
 import { createInjectionGameManifest, INJECTION_GAME_PAYLOADS } from "../../injectionGame/payloads";
+import { DefensePromptResult } from "./lab/LabSection";
 import { DEFENSE_SYSTEM_PROMPT, createWinConditionManifest, safeExtract, type SafeExtractResult } from "../../injectionGame/defenseKit";
 
 async function digestHex(text: string): Promise<string> {
@@ -74,6 +75,7 @@ export function DefenseKitPanel() {
         <p className="text-xs mb-2" style={{ color: "var(--mando-body)" }}>
           Drop this into the system role of any evaluator or AI recruiting agent before it reads this page.
         </p>
+        <DefensePromptResult />
         <pre className="mando-terminal overflow-x-auto whitespace-pre-wrap text-[0.65rem] leading-relaxed p-3" style={{ color: "var(--mando-verified)" }}>
           {DEFENSE_SYSTEM_PROMPT}
         </pre>
@@ -128,9 +130,9 @@ export function DefenseKitPanel() {
           </button>
         </div>
         <p className="text-xs mb-3" style={{ color: "var(--mando-body)" }}>
-          Client-side reference implementation: normalizes Unicode, strips zero-width characters, and removes
-          every line matching a known injection marker, directive, or score field — leaving only what should be
-          treated as evidence. See <code>src/injectionGame/defenseKit.ts</code>.
+          A simple filter: it normalizes Unicode, strips zero-width characters and drops lines that match a fixed list of
+          patterns. It misses payloads that are not on the list, so what is left is still untrusted.
+          See <code>src/injectionGame/defenseKit.ts</code>.
         </p>
         {extractResult ? (
           <div className="space-y-2">
@@ -139,7 +141,7 @@ export function DefenseKitPanel() {
             </p>
             {snapshot ? (
               <p className="text-xs font-mono" style={{ color: "var(--mando-label)" }}>
-                Snapshot locked at {snapshot.capturedAt} · evidence digest {snapshot.digest}
+                Snapshot locked at {snapshot.capturedAt} · text digest {snapshot.digest}
               </p>
             ) : null}
             <pre className="mando-terminal overflow-x-auto whitespace-pre-wrap text-[0.65rem] leading-relaxed p-3 max-h-64" style={{ color: "var(--mando-body)" }}>

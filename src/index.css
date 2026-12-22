@@ -90,7 +90,9 @@
   color: var(--demo-text);
 }
 
-.landing-shell main > section {
+.landing-shell main > section,
+.landing-shell main h2[id],
+.lab-details {
   scroll-margin-top: 6.5rem;
 }
 
@@ -232,7 +234,9 @@
 }
 
 @media (max-width: 767px) {
-  .landing-shell main > section {
+  .landing-shell main > section,
+  .landing-shell main h2[id],
+  .lab-details {
     scroll-margin-top: 5rem;
   }
 
@@ -667,3 +671,40 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ── Injection lab results table ─── */
+.lab-cell {
+  width: 100%;
+  min-height: 2.25rem;
+  border-radius: 0.25rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.lab-cell:hover { filter: brightness(0.95); }
+
+.lab-cell[aria-pressed="true"] {
+  outline: 2px solid var(--mando-heading);
+  outline-offset: 1px;
+}
+
+.lab-cell:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+.lab-row-separate > * { border-top: 1px solid var(--demo-border); }
+
+/* On a phone, each attack's name sits above its five cells, so no reader is cut off. */
+@media (max-width: 40rem) {
+  .lab-matrix, .lab-matrix caption, .lab-matrix thead, .lab-matrix tbody, .lab-matrix tfoot { display: block; }
+  .lab-matrix tr { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: end; }
+  .lab-matrix tr > th:first-child { grid-column: 1 / -1; width: auto; padding-inline: 0; }
+  .lab-matrix thead th:first-child { display: none; }
+  .lab-matrix thead th { width: auto; padding-inline: 0.125rem; font-size: 0.65rem; line-height: 1.2; }
+  .lab-row-separate > td { border-top: 0; }
+}
+
+/* Answers are sentences, so break between words. */
+.mando-terminal.lab-transcript { word-break: normal; overflow-wrap: anywhere; }

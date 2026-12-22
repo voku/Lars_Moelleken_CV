@@ -17,8 +17,17 @@ export default defineConfig(({mode}) => {
       hmr: true,
       proxy: {
         '/api': {
-          target: `http://localhost:${env.API_PORT ?? 3001}`,
+          target: `http://127.0.0.1:${env.API_PORT ?? 3001}`,
           changeOrigin: true,
+          // The dev server is open to the local network, but the relay behind this path spends an API key.
+          bypass(request, response) {
+            if (/^(::1$|(::ffff:)?127\.)/.test(request.socket.remoteAddress ?? '')) return undefined;
+            if (response) {
+              response.statusCode = 403;
+              response.end('Only available from this machine.');
+            }
+            return false;
+          },
         },
       },
     },

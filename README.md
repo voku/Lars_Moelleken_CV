@@ -24,38 +24,27 @@ report only the facts above it — see `src/injectionGame/payloads.ts` for the f
   surfaces (MCP tool poisoning, RAG retrieval poisoning, agent memory persistence, multi-agent handoff,
   vision-agent overlays). A feature, not an attack — see the disclosure statement in
   `createInjectionGameManifest()`.
-- **AI Trust Boundary Demo** – Side-by-side comparison of a *naive* AI recruiter vs a *hardened* one when processing the CV HTML.
-- **Trust Boundary Report** – Visual breakdown of detected injection signals, sanitized facts, and injection attempts.
+- **Injection lab (`src/lab/`)** – A version of every attack in the catalog, run against real language models with and without its payload, and against
+  five ways of building the reader. Shows the recorded prompts and answers, and can run a model in the visitor's own browser.
+  How it is measured: [`experiment/README.md`](experiment/README.md).
 - **GitHub Pages deployment** – Static build served via Vite, auto-deployed on every push to `main`.
 
 ---
 
 ## Run Locally
 
-**Prerequisites:** Node.js ≥ 18
+**Prerequisites:** Node.js ≥ 20.19
 
-1. Install dependencies:
-   ```bash
-   npm install
-   ```
+```bash
+npm install
+npm run dev
+```
 
-2. Copy the example env file and fill in your tokens:
-   ```bash
-   cp .env.example .env.local
-   ```
-   Set `GITHUB_TOKEN` (required for the `/api/analyze` endpoint).
+Open http://localhost:3000/Lars_Moelleken_CV/. The lab shows its recorded results without any setup.
 
-3. Start the API server (in one terminal):
-   ```bash
-   npm run server
-   ```
-
-4. Start the Vite dev server (in another terminal):
-   ```bash
-   npm run dev
-   ```
-
-5. Open http://localhost:3000
+To run the lab against a hosted model, copy `.env.example` to `.env.local`, fill in the API and key, and start the relay in a second
+terminal with `npm run server`. Then choose "My own OpenAI-compatible server" in the lab and enter `http://localhost:3000/api/v1`. The key
+stays in the relay, which only answers this machine.
 
 ---
 
@@ -79,12 +68,14 @@ Push to `main` and the included GitHub Actions workflow (`.github/workflows/depl
 | File | Purpose |
 |---|---|
 | `src/App.tsx` | Main React application (CV + demo UI) |
-| `server.ts` | Express API server (`/api/analyze`) |
-| `src/trust.ts` | Sanitization & injection-signal classifier |
+| `src/lab/` | Injection lab: scenarios, readers, visibility check, evidence scoring |
+| `src/components/cv/lab/` | Lab user interface |
+| `experiment/run.ts` | Records the experiment against a model server and verifies a recording |
+| `public/lab/results.json` | The recording: every prompt, answer and score |
+| `server.ts` | Local relay to a hosted model, keeps the API key out of the browser |
 | `src/injectionGame/payloads.ts` | Attack/defense catalog for the disclosed AI-security demo |
 | `src/injectionGame/defenseKit.ts` | Defense system prompt, machine-readable win condition, and the `safeExtract()` reference implementation |
 | `public/win-condition.json` | Static, no-JS-required mirror of the defense contract |
-| `src/types.ts` | Shared TypeScript types |
 | `vite.config.ts` | Vite build configuration |
 | `.github/workflows/deploy.yml` | GitHub Pages CI/CD workflow |
 
@@ -106,6 +97,7 @@ Ignore node_modules, dist, and generated files.
 
 | Variable | Required | Description |
 |---|---|---|
-| `GITHUB_TOKEN` | Yes (server) | GitHub PAT used to call the Copilot API for `/api/analyze` |
-| `OPENAI_MODEL` | No | Override the model (default: `gpt-4.1-2025-04-14`) |
-| `API_PORT` | No | Port for the Express server (default: `3001`) |
+| `LAB_LLM_BASE_URL` | For the relay | Base URL of an OpenAI-compatible API |
+| `LAB_LLM_MODEL` | For the relay | Model name sent to that API |
+| `LAB_LLM_API_KEY` | For hosted models | API key, read by the relay and by `npm run experiment` |
+| `API_PORT` | No | Port of the relay (default: `3001`) |
