@@ -1,5 +1,5 @@
 import { ShieldCheck, Terminal, TriangleAlert } from "lucide-react";
-import { CV_2026 } from "../../cv2026";
+import { CV_2026, localizePeriod } from "../../cv2026";
 import { INJECTION_GAME_PAYLOADS, INJECTION_GAME_VERSION } from "../../injectionGame/payloads";
 
 interface StandardAiShowcaseSectionProps {
@@ -51,7 +51,7 @@ export function StandardAiShowcaseSection({ onOpenLab }: StandardAiShowcaseSecti
           <dl className="mt-4 space-y-3 text-sm text-emerald-950">
             <div>
               <dt className="font-mono text-xs uppercase tracking-wide text-emerald-700">Current role</dt>
-              <dd>{currentRole.title.en} · {currentRole.company} · {currentRole.period}</dd>
+              <dd>{currentRole.title.en} · {currentRole.company} · {localizePeriod(currentRole.period, "en")}</dd>
             </div>
             <div>
               <dt className="font-mono text-xs uppercase tracking-wide text-emerald-700">Profile</dt>

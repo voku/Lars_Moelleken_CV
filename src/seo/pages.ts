@@ -1,4 +1,4 @@
-import { CV_2026, type CvLocale } from "../cv2026";
+import { CV_2026, localizePeriod, type CvLocale } from "../cv2026";
 
 /** One public URL per language. `index.html`, `en/index.html` and `public/sitemap.xml` are tested against this. */
 export const PAGES = {
@@ -47,7 +47,7 @@ export function profilePageJsonLd(locale: CvLocale) {
       },
       worksFor: { "@type": "Organization", name: experience[0].company },
       knowsLanguage: languages.map(({ label }) => label.en),
-      knowsAbout: [...technologyGroups.flatMap(({ technologies }) => technologies), "Software architecture", "Legacy modernization"],
+      knowsAbout: [...technologyGroups.flatMap(({ technologies }) => technologies), "Value objects and enums", "Software architecture", "Legacy modernization"],
       sameAs: [
         person.linkedin,
         person.github,
@@ -78,7 +78,7 @@ export function renderEnglishCv(): string {
     `<section><h2>Profile</h2><p>${escapeHtml(person.summary.en)}</p></section>`,
     "<section><h2>Experience</h2>",
     ...experience.map((job) =>
-      `<article><h3>${escapeHtml(`${job.period.replace("heute", "today")} · ${job.company}`)}</h3>`
+      `<article><h3>${escapeHtml(`${localizePeriod(job.period, "en")} · ${job.company}`)}</h3>`
       + `<p><strong>${escapeHtml(job.title.en)}</strong></p>${list(job.bullets.map(({ en }) => escapeHtml(en)))}</article>`),
     "</section>",
     "<section><h2>Open source and selected projects</h2>",
@@ -99,4 +99,16 @@ export function renderEnglishCv(): string {
     list([`<a href="mailto:${person.email}">${person.email}</a>`, ...[person.website, person.github, person.linkedin, person.x].map(link)]),
     "</section>",
   ].join("\n");
+}
+
+/** Fills the placeholders in `en/index.html`. A missing one would publish an empty page, so it stops the build. */
+export function fillEnglishPage(html: string): string {
+  const parts = {
+    "<!--profile-json-ld-->": `<script type="application/ld+json">${JSON.stringify(profilePageJsonLd("en"))}</script>`,
+    "<!--static-cv-->": renderEnglishCv(),
+  };
+  return Object.entries(parts).reduce((page, [placeholder, content]) => {
+    if (!page.includes(placeholder)) throw new Error(`en/index.html has no ${placeholder}`);
+    return page.replace(placeholder, () => content);
+  }, html);
 }

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { CV_2026, localizeCv } from "../../cv2026";
+import { CV_2026, localizeCv, localizePeriod } from "../../cv2026";
 import { useCvLocale } from "./copy";
 import type { ComponentTheme } from "./types";
 
@@ -33,7 +33,7 @@ export function ExperienceTimeline({ items, theme = "standard" }: ExperienceTime
 
     return CV_2026.experience.map((entry) => ({
       title: localizeCv(entry.title, locale),
-      companyPeriod: `${entry.company} · ${entry.period}`,
+      companyPeriod: `${entry.company} · ${localizePeriod(entry.period, locale)}`,
       context: entry.context ? localizeCv(entry.context, locale) : undefined,
       bullets: entry.bullets.map((bullet) => localizeCv(bullet, locale)),
     }));

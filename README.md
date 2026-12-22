@@ -67,8 +67,8 @@ Push to `main` and the included GitHub Actions workflow (`.github/workflows/depl
 
 - German lives at `/`, English at `/en/`. `src/seo/pages.ts` holds URLs, titles, descriptions and the profile data;
   `en/index.html` is filled from `src/cv2026.ts` at build time.
-- After changing the CV, set `updated` in `src/cv2026.ts` and the dates in `index.html` and `public/sitemap.xml`. A test fails if
-  they disagree.
+- After changing the CV, set `updated` in `src/cv2026.ts`, `dateModified` in `index.html` and `lastmod` in `public/sitemap.xml`
+  (`lastmod` also changes when only the page does). A test fails if they do not fit together.
 - Only the verified profile is published as `application/ld+json`. The demo's fake ratings, awards and job posting use
   `application/json` with `data-demo-format="ld+json"`, because search engines treat invented structured data as spam. Demo texts
   carry `data-nosnippet`, so they are not quoted in search results.

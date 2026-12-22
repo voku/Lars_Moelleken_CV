@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { CvI18nProvider } from "./copy";
 import { ViewControls } from "./ViewControls";
 
 describe("ViewControls", () => {
@@ -54,5 +55,24 @@ describe("ViewControls", () => {
 
     expect(html).toContain("Gamification: ON");
     expect(html).toContain("Perspective: Defender");
+  });
+
+  it.each(["de", "en"] as const)("links both languages and marks %s as the current page", (locale) => {
+    const html = renderToStaticMarkup(
+      <CvI18nProvider initialLocale={locale}>
+        <ViewControls
+          viewMode="standard_cv"
+          injectionPerspective="attacker"
+          showGamification
+          onSwitchView={vi.fn()}
+          onTogglePerspective={vi.fn()}
+          onToggleGamification={vi.fn()}
+        />
+      </CvI18nProvider>,
+    );
+
+    expect(html).toContain('href="/Lars_Moelleken_CV/" hrefLang="de"');
+    expect(html).toContain('href="/Lars_Moelleken_CV/en/" hrefLang="en"');
+    expect(html.match(/<a [^>]*aria-current="page"[^>]*>/g)).toEqual([expect.stringContaining(`hrefLang="${locale}"`)]);
   });
 });

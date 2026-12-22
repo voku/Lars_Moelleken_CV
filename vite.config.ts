@@ -2,16 +2,14 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig, loadEnv, type Plugin} from 'vite';
-import {profilePageJsonLd, renderEnglishCv} from './src/seo/pages';
+import {fillEnglishPage} from './src/seo/pages';
 
 /** Fills `en/index.html` from the CV data. The German page is written by hand in `index.html`. */
 const englishPage: Plugin = {
   name: 'english-page',
   transformIndexHtml: {
     order: 'pre',
-    handler: (html) => html
-      .replace('<!--profile-json-ld-->', () => `<script type="application/ld+json">${JSON.stringify(profilePageJsonLd('en'))}</script>`)
-      .replace('<!--static-cv-->', renderEnglishCv),
+    handler: (html) => (html.includes('<html lang="en">') ? fillEnglishPage(html) : html),
   },
 };
 

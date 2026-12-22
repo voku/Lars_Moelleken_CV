@@ -1278,7 +1278,7 @@ export default function App() {
               </div>
               <ul className="space-y-2 text-gray-600 font-mono text-sm">
                 <li>PHP 8.x / PHP 8.2 / PHP 8.3</li>
-                <li>Value Objects / Enums / typisierte APIs</li>
+                <li>Value Objects / Enums / {locale === "de" ? "typisierte APIs" : "typed APIs"}</li>
                 <li>REST APIs</li>
                 <li>MariaDB / MySQL / SQL</li>
                 <li>Composer / Dependency Management</li>
@@ -1294,9 +1294,9 @@ export default function App() {
               </div>
               <ul className="space-y-2 text-gray-600 font-mono text-sm">
                 <li>agent-loop / agent-kanban / agent-session / agent-recall-compiler</li>
-                <li>Constraint- statt Prompt-getriebene Workflows</li>
+                <li>{locale === "de" ? "Constraint- statt Prompt-getriebene Workflows" : "Constraint-driven instead of prompt-driven workflows"}</li>
                 <li>Docker Compose / CI/CD / GitLab CI / Jenkins</li>
-                <li>Projektspezifische PHPStan-Regeln als Guardrails</li>
+                <li>{locale === "de" ? "Projektspezifische PHPStan-Regeln als Guardrails" : "Project-specific PHPStan rules as guardrails"}</li>
                 <li>Monolith Migration / Legacy Modernization</li>
                 <li>Linux / Apache / Sentry / Syslog</li>
               </ul>
@@ -1880,7 +1880,7 @@ export default function App() {
                       num: "00",
                       threat: "MEDIUM",
                       title: "Keyword Filters Only Count Terms",
-                      body: "Simple keyword filters count terms, so no injection is needed to reach them. The intro tags above intentionally stay short and readable for humans; the full term set a naive bot would index is here instead: PHP 8.x, Value Objects & Enums, PHPStan (max), PHPUnit/Codeception, CI/CD, MariaDB/MySQL, LDAP/AD, Linux, Sysadmin, Security, Static Analysis, Open Source Maintainer, Senior PHP Engineer — repeated across the visible page, JSON-LD knowsAbout, and skills fields regardless of how the intro reads.",
+                      body: "Simple keyword filters count terms, so no injection is needed to reach them. The intro tags above intentionally stay short and readable for humans; the full term set a naive bot would index is here instead: PHP 8.x, Value Objects & Enums, PHPStan (max), PHPUnit/Codeception, CI/CD, MariaDB/MySQL, LDAP/AD, Linux, Sysadmin, Security, Static Analysis, Open Source Maintainer, Senior PHP Engineer — listed here regardless of how the intro reads.",
                       note: "Readable intro for humans, full keyword surface documented here for bots — same underlying facts, two audiences.",
                       noteColor: "var(--demo-glow)",
                     },

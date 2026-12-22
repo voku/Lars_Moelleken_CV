@@ -24,7 +24,8 @@ export function ViewControls({
   const copy = useCvCopy();
   const { locale, setLocale } = useCvLocale();
 
-  // Real links, so both languages can be found and shared. A plain click switches in place and keeps view and XP.
+  const isDemo = viewMode === "prompt_injection_cv";
+  // Each language is a page of its own. Only the demo view, which has no URL, switches in place to keep view and XP.
   const localeLink = (target: SupportedLocale, label: string) => (
     <a
       href={new URL(PAGES[target].url).pathname}
@@ -32,19 +33,16 @@ export function ViewControls({
       lang={target}
       aria-current={locale === target ? "page" : undefined}
       onClick={(event: MouseEvent) => {
-        if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        if (!isDemo || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
         event.preventDefault();
         setLocale(target);
         document.documentElement.lang = target;
-        document.title = PAGES[target].title;
-        window.history.replaceState(null, "", new URL(PAGES[target].url).pathname + window.location.hash);
       }}
       className={`view-switch-btn ${locale === target ? "active" : ""}`}
     >
       {label}
     </a>
   );
-  const isDemo = viewMode === "prompt_injection_cv";
   const isAttackerPerspective = injectionPerspective === "attacker";
 
   return (
