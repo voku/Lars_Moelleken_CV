@@ -7,7 +7,7 @@ import type { ChatModel } from "./types";
 export const BROWSER_MODEL = {
   id: "qwen3-1.7b",
   label: "Qwen3 1.7B",
-  url: "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf",
+  url: "https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/ff7d5e87ccacec820d2a15d2d609a40dee35488c/Qwen3-1.7B-Q4_K_M.gguf",
   downloadLabel: "1.1 GB",
 } as const;
 
