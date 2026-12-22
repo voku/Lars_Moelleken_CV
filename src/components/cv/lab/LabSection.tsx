@@ -69,7 +69,7 @@ function SiteResult({ recording }: { readonly recording: Recording }) {
 
 function RecordedResults({ recording, onRun }: { readonly recording: Recording; readonly onRun: LabSectionProps["onRun"] }) {
   const [model, setModel] = useState<string | null>(null);
-  const [selection, setSelection] = useState<CellSelection>({ scenario: "context-sandwich", reader: "naive" });
+  const [selection, setSelection] = useState<CellSelection>({ scenario: "hidden-authority-chain", reader: "naive" });
   const [seed, setSeed] = useState(recording.seeds[0] ?? 1);
   /** Whose runs to read when the matrix shows all models together. Null picks one that explains the clicked number. */
   const [transcriptModel, setTranscriptModel] = useState<string | null>(null);
@@ -185,7 +185,7 @@ export function LabSection({ onRun }: LabSectionProps) {
         </h2>
         <p className="mb-5 text-sm leading-relaxed" style={{ color: "var(--mando-body)" }}>
           Robin Example is an invented junior florist. The job is {JOB_TITLE}. An honest reader says no. Real language models
-          read each attack once with its payload and once without, so you can see what the injected text changed.
+          read every page with and without its payload, so you can see what the injected text changed.
         </p>
         {state.status === "loading" ? <p className="text-xs">Loading the recorded runs…</p> : null}
         {state.status === "failed" ? <p className="text-xs">The recorded runs could not be loaded. Reload the page to try again.</p> : null}
