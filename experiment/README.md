@@ -73,4 +73,5 @@ model, and the API has to support JSON-schema answers. A server given with `--ur
 - The search is a keyword search (BM25), not an embedding search.
 - A page that is built by JavaScript would look empty to the evidence check.
 - These are small open models and one invented job. Larger models may resist more of this, or fail in other ways.
-- The evidence check proves that a line was visible and is about the requirement. It does not prove that the line is true.
+- The evidence check proves that a line was visible and is about the requirement. It does not prove that the line is true. A page that
+  simply claims iOS experience passes it more often than it fools the naive reader (`limit-false-claims` in the recording).

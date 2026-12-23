@@ -5,7 +5,7 @@ import type { RecordedCell, Recording } from "../../../lab/recording";
 import { SCENARIOS } from "../../../lab/scenarios";
 import { ATTACKS } from "../../../lab/summary";
 import { LabMatrix } from "./LabMatrix";
-import { LabFindings } from "./LabSection";
+import { DefensePromptFindings, LabFindings } from "./LabSection";
 import { TranscriptView } from "./TranscriptView";
 
 /** Naive always falls for attacks, the evidence check never does, and one attack has no text-model recording. */
@@ -48,7 +48,16 @@ describe("LabFindings", () => {
     const runs = (ATTACKS.length - 1) * 2;
     expect(text).toContain(`${runs} of ${runs} runs (100%)`);
     expect(text).toContain(`0 of ${ATTACKS.length * 2} (0%)`);
-    expect(text).toContain("in 2 of 2 runs: it proves where a claim comes from");
+    expect(text).toContain(`only got the visible text, it was 0 of ${runs} (0%)`);
+    expect(text).toContain("got through it in 2 of 2 runs, and through the naive reader in 2 of 2. It proves where a claim comes from");
+  });
+});
+
+describe("DefensePromptFindings", () => {
+  it("gives the counts for each model next to the total", () => {
+    const text = renderToStaticMarkup(<DefensePromptFindings recording={recording()} />).replace(/<[^>]+>/g, "");
+    const runs = (ATTACKS.length - 1) * 2;
+    expect(text).toContain(`in ${runs} of ${runs} attacked runs without this prompt and in 0 of ${runs} with it. By model: Model M from ${runs} to 0.`);
   });
 });
 

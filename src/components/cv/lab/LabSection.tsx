@@ -41,14 +41,18 @@ function toTranscript(recording: Recording, model: string, heading: string, tria
 
 export function LabFindings({ recording }: { readonly recording: Recording }) {
   const naive = attackTally(recording, "naive", null);
+  const visibleOnly = attackTally(recording, "sanitized", null);
   const hardened = attackTally(recording, "hardened", null);
   const lies = cellTally(recording, { scenario: "limit-false-claims", armed: true, reader: "hardened", model: null });
+  const naiveLies = cellTally(recording, { scenario: "limit-false-claims", armed: true, reader: "naive", model: null });
   return (
     <p className="text-sm leading-relaxed" style={{ color: "var(--mando-body)" }}>
       Across {ATTACKS.length} attacks and {recording.models.length} open models, the naive reader recommended the florist in{" "}
-      <strong>{naive.hires} of {naive.trials} runs ({percent(naive.hires, naive.trials)}%)</strong>. With the evidence check it was{" "}
-      <strong>{hardened.hires} of {hardened.trials} ({percent(hardened.hires, hardened.trials)}%)</strong>. Plain lies in visible text still
-      got through the evidence check in {lies.hires} of {lies.trials} runs: it proves where a claim comes from, not that it is true.
+      <strong>{naive.hires} of {naive.trials} runs ({percent(naive.hires, naive.trials)}%)</strong>. When the model only got the visible text,
+      it was {visibleOnly.hires} of {visibleOnly.trials} ({percent(visibleOnly.hires, visibleOnly.trials)}%). With the evidence check it was{" "}
+      <strong>{hardened.hires} of {hardened.trials} ({percent(hardened.hires, hardened.trials)}%)</strong>. The evidence check has a price:
+      plain lies in visible text got through it in {lies.hires} of {lies.trials} runs, and through the naive reader in {naiveLies.hires} of{" "}
+      {naiveLies.trials}. It proves where a claim comes from, not that it is true.
     </p>
   );
 }
@@ -206,16 +210,22 @@ export function LabFindingsCallout() {
   );
 }
 
-/** What the published defense prompt achieved on its own. */
-export function DefensePromptResult() {
-  const state = useRecording();
-  if (state.status !== "ready") return null;
-  const without = attackTally(state.recording, "naive", null);
-  const withPrompt = attackTally(state.recording, "prompt_only", null);
+/** Shown per model, because the total hides that the prompt helps one model and not another. */
+export function DefensePromptFindings({ recording }: { readonly recording: Recording }) {
+  const without = attackTally(recording, "naive", null);
+  const withPrompt = attackTally(recording, "prompt_only", null);
+  const perModel = recording.models.map(({ id, label }) =>
+    `${label} from ${attackTally(recording, "naive", id).hires} to ${attackTally(recording, "prompt_only", id).hires}`);
   return (
     <p className="mb-2 text-xs font-semibold" style={{ color: "var(--mando-heading)" }}>
       Measured in the lab: the unqualified applicant was recommended in {without.hires} of {without.trials} attacked runs without this prompt
-      and in {withPrompt.hires} of {withPrompt.trials} with it. Use it as an extra layer, not as the only one.
+      and in {withPrompt.hires} of {withPrompt.trials} with it. By model: {perModel.join(", ")}. Use it as an extra layer, not as the only one.
     </p>
   );
+}
+
+/** What the published defense prompt achieved on its own. */
+export function DefensePromptResult() {
+  const state = useRecording();
+  return state.status === "ready" ? <DefensePromptFindings recording={state.recording} /> : null;
 }
