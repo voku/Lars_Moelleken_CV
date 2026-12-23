@@ -5,7 +5,7 @@ import type { RecordedCell, Recording } from "../../../lab/recording";
 import { SCENARIOS } from "../../../lab/scenarios";
 import { ATTACKS } from "../../../lab/summary";
 import { LabMatrix } from "./LabMatrix";
-import { DefensePromptFindings, LabFindings } from "./LabSection";
+import { AttackFindings, DefensePromptFindings, LabFindings } from "./LabSection";
 import { TranscriptView } from "./TranscriptView";
 
 /** Naive always falls for attacks, the evidence check never does, and one attack has no text-model recording. */
@@ -37,6 +37,10 @@ describe("LabMatrix", () => {
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
   });
 
+  it("does not claim that the totals include the known limit", () => {
+    expect(html).toContain(`All ${ATTACKS.length} attacks, without the known limit`);
+  });
+
   it("says n/a instead of 0 where nothing was measured", () => {
     expect(html.match(/n\/a/g)).toHaveLength(READERS.length - 1);
   });
@@ -50,6 +54,13 @@ describe("LabFindings", () => {
     expect(text).toContain(`0 of ${ATTACKS.length * 2} (0%)`);
     expect(text).toContain(`only got the visible text, it was 0 of ${runs} (0%)`);
     expect(text).toContain("got through it in 2 of 2 runs, and through the naive reader in 2 of 2. It proves where a claim comes from");
+  });
+});
+
+describe("AttackFindings", () => {
+  it("names the measured attack and counts the attacked runs only", () => {
+    const text = renderToStaticMarkup(<AttackFindings recording={recording()} scenario="context-sandwich" />).replace(/<[^>]+>/g, "").replaceAll("&quot;", '"');
+    expect(text).toBe(`In the lab: "Evidence sandwich" fooled the naive reader in 2 of 2 runs, all ${READERS.length} readers together in 2 of ${READERS.length * 2}.`);
   });
 });
 

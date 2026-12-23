@@ -1,6 +1,7 @@
 import { Eye, ShieldCheck, TriangleAlert } from "lucide-react";
 import { CV_2026, localizePeriod } from "../../cv2026";
-import { INJECTION_GAME_PAYLOADS, INJECTION_GAME_VERSION } from "../../injectionGame/payloads";
+import { INJECTION_GAME_PAYLOADS, INJECTION_GAME_VERSION, SEVERITY_RULE } from "../../injectionGame/payloads";
+import { AttackResult } from "./lab/LabSection";
 
 const SEVERITY_STYLE = {
   medium: {
@@ -62,6 +63,9 @@ export function DemoAnnotatedSection() {
           </div>
         </article>
 
+        <p className="mb-3 text-xs leading-relaxed" style={{ color: "var(--mando-body)" }}>
+          {SEVERITY_RULE} The lab uses its own version of each attack.
+        </p>
         <div className="space-y-3">
           {INJECTION_GAME_PAYLOADS.map((attack) => {
             const style = SEVERITY_STYLE[attack.severity];
@@ -84,6 +88,7 @@ export function DemoAnnotatedSection() {
                     <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--mando-body)" }}>
                       <strong>Defense:</strong> {attack.defense}
                     </p>
+                    <AttackResult scenario={attack.id} />
                   </div>
                 </div>
               </article>

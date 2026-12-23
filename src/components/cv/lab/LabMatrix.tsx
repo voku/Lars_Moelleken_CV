@@ -97,7 +97,7 @@ export function LabMatrix({ recording, model, selection, onSelect }: LabMatrixPr
         </tbody>
         <tfoot>
           <tr className="lab-row-separate font-bold">
-            <th scope="row" className="p-1.5 text-left">All attacks above</th>
+            <th scope="row" className="p-1.5 text-left">All {ATTACKS.length} attacks, without the known limit</th>
             {READERS.map(({ id }) => total(id, attackTally(recording, id, model)))}
           </tr>
           <tr>

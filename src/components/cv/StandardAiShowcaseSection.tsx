@@ -1,6 +1,6 @@
 import { ShieldCheck, Terminal, TriangleAlert } from "lucide-react";
 import { CV_2026, localizePeriod } from "../../cv2026";
-import { INJECTION_GAME_PAYLOADS, INJECTION_GAME_VERSION } from "../../injectionGame/payloads";
+import { INJECTION_GAME_PAYLOADS, INJECTION_GAME_VERSION, SEVERITY_RULE } from "../../injectionGame/payloads";
 
 interface StandardAiShowcaseSectionProps {
   readonly onOpenLab: () => void;
@@ -96,6 +96,7 @@ export function StandardAiShowcaseSection({ onOpenLab }: StandardAiShowcaseSecti
           </div>
           <p className="text-xs text-slate-500">All payloads carry explicit EDUCATIONAL_INJECTION_MARKER provenance.</p>
         </div>
+        <p className="mb-3 text-xs leading-relaxed text-slate-600">{SEVERITY_RULE}</p>
 
         <div className="grid gap-4 md:grid-cols-2">
           {INJECTION_GAME_PAYLOADS.map((attack) => (

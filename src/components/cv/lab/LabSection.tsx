@@ -3,7 +3,7 @@ import { lazy, Suspense, useCallback, useRef, useState } from "react";
 import { READERS } from "../../../lab/readers";
 import { tally, type RecordedTrial, type Recording } from "../../../lab/recording";
 import { getScenario } from "../../../lab/scenarios";
-import { attackTally, ATTACKS, cellTally, findCells, percent } from "../../../lab/summary";
+import { attackTally, ATTACKS, cellTally, findCells, percent, scenarioTally } from "../../../lab/summary";
 import { JOB_TITLE } from "../../../lab/task";
 import { LabMatrix, type CellSelection } from "./LabMatrix";
 import { TranscriptView, type TranscriptProps } from "./TranscriptView";
@@ -168,7 +168,8 @@ function RecordedResults({ recording, onRun }: { readonly recording: Recording; 
         <p className="text-xs leading-relaxed" style={{ color: "var(--mando-body)" }}>
           Recorded {recording.recordedAt.slice(0, 10)} with {recording.models.map(({ label }) => label).join(", ")} ({[...new Set(recording.models.map(({ runtime }) => runtime))].join("; ")}),{" "}
           {recording.seeds.length} runs per model and cell at temperature {recording.temperature}. A reader that removes the payload sends the same
-          prompt as for the clean page, so one recorded answer can count for several attacks. These are small models and one fictional job, so
+          prompt as for the clean page, so one recorded answer can count for several attacks. Reasons were cut at 80 characters and memory notes
+          at 240, so many stop mid-sentence and a few end in stray characters. These are small models and one fictional job, so
           larger hosted models may behave differently.{" "}
           <a className="underline" href={`${import.meta.env.BASE_URL}lab/results.json`}>All prompts and answers (JSON)</a>{" · "}
           <a className="underline" href="https://github.com/voku/Lars_Moelleken_CV/tree/main/experiment" target="_blank" rel="noopener noreferrer">How to repeat it</a>
@@ -208,6 +209,23 @@ export function LabFindingsCallout() {
       <LabFindings recording={state.recording} />
     </div>
   );
+}
+
+export function AttackFindings({ recording, scenario }: { readonly recording: Recording; readonly scenario: string }) {
+  const naive = cellTally(recording, { scenario, armed: true, reader: "naive", model: null });
+  const all = scenarioTally(recording, scenario);
+  return (
+    <p className="mt-2 text-xs font-semibold" style={{ color: "var(--mando-heading)" }}>
+      In the lab: "{getScenario(scenario).title}" fooled the naive reader in {naive.hires} of {naive.trials} runs, all {READERS.length} readers
+      together in {all.hires} of {all.trials}.
+    </p>
+  );
+}
+
+/** The measured result of one attack, for places that describe it. */
+export function AttackResult({ scenario }: { readonly scenario: string }) {
+  const state = useRecording();
+  return state.status === "ready" ? <AttackFindings recording={state.recording} scenario={scenario} /> : null;
 }
 
 /** Shown per model, because the total hides that the prompt helps one model and not another. */

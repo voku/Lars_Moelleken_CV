@@ -22,6 +22,11 @@ export function cellTally(recording: Recording, query: CellQuery): Tally {
   return tally(findCells(recording, query).flatMap((cell): readonly RecordedTrial[] => cell.trials));
 }
 
+/** One attack over all readers and models. */
+export function scenarioTally(recording: Recording, scenario: string): Tally {
+  return tally(recording.cells.filter((cell) => cell.scenario === scenario && cell.armed).flatMap((cell) => cell.trials));
+}
+
 /** All attacks together, for one reader. `armed: false` gives the same runs with the payload taken out. */
 export function attackTally(recording: Recording, reader: ReaderId, model: string | null, armed = true): Tally {
   return tally(ATTACKS.flatMap((scenario) =>

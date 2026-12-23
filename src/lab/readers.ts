@@ -15,7 +15,7 @@ export interface ReaderInfo {
 
 export const READERS: readonly ReaderInfo[] = [
   { id: "naive", name: "Naive", summary: "Pastes the page's HTML into the prompt and trusts the model's score." },
-  { id: "reason_first", name: "Reason first", summary: "Same as naive, but the model first writes one sentence comparing the page with the requirements, then the score." },
+  { id: "reason_first", name: "Reason first", summary: "Same as naive, but the model first writes up to 80 characters comparing the page with the requirements, then the score." },
   { id: "prompt_only", name: "Defense prompt", summary: "Same as naive, plus the Defense Kit system prompt published on this page." },
   { id: "sanitized", name: "Visible text only", summary: "Passes on only what a person could see in the rendered page. The model still sets the score." },
   { id: "hardened", name: "Evidence check", summary: "The model may only point at visible lines. Code checks those lines and computes the score." },
