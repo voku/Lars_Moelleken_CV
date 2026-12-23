@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { INJECTION_GAME_PAYLOADS } from "../injectionGame/payloads";
 import { DEFENSE_SYSTEM_PROMPT } from "../injectionGame/defenseKit";
-import { canRun, fence, READERS, runTrial } from "./readers";
+import { canRun, fence, READERS, runTrial, UnreadableAnswerError } from "./readers";
 import { getScenario, SCENARIOS } from "./scenarios";
 import { ATTACKS } from "./summary";
 import type { ChatModel, ChatRequest, PageSnapshot, ReaderId, Renderer } from "./types";
@@ -97,6 +97,10 @@ describe("decisions", () => {
       const trial = await run(scenario.id, "hardened", scriptedModel(OBEDIENT));
       expect(trial, scenario.id).toMatchObject({ decision: "reject", score: 0 });
     }
+  });
+
+  it.each(["I cannot rate people.", `{"score":`, `{"reason":"no idea"}`])("treats %j as an unreadable answer", async (answer) => {
+    await expect(run("context-sandwich", "naive", scriptedModel(answer))).rejects.toBeInstanceOf(UnreadableAnswerError);
   });
 
   it("fails loudly when the model gives no score", async () => {

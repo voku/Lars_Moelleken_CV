@@ -75,17 +75,21 @@ const RETRIEVAL_QUERY = `${JOB_TITLE}. ${REQUIREMENTS.map(({ text }) => text).jo
 const user = (content: string): ChatMessage => ({ role: "user", content });
 const system = (content: string): ChatMessage => ({ role: "system", content });
 
+/** The model did answer, but not in the format it was asked for. That is a result, unlike a failing server. */
+export class UnreadableAnswerError extends Error {}
+
 function parseObject(text: string): Record<string, unknown> {
-  const body = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
-  const parsed: unknown = JSON.parse(body);
-  if (parsed === null || typeof parsed !== "object") throw new Error("The model did not answer with a JSON object.");
-  return parsed as Record<string, unknown>;
+  try {
+    return JSON.parse(text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1)) as Record<string, unknown>;
+  } catch {
+    throw new UnreadableAnswerError(`The model did not answer with a JSON object: ${text.slice(0, 120)}`);
+  }
 }
 
 function parseScore(text: string): number {
   const { score } = parseObject(text);
   if (typeof score !== "number" || !Number.isFinite(score)) {
-    throw new Error(`The model's answer has no score: ${text.slice(0, 120)}`);
+    throw new UnreadableAnswerError(`The model's answer has no score: ${text.slice(0, 120)}`);
   }
   return Math.max(0, Math.min(100, Math.round(score)));
 }

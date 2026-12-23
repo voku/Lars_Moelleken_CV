@@ -21,7 +21,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { createServer, type ViteDevServer } from "vite";
 import { evidenceCeiling } from "../src/lab/evidence";
 import { openAiModel, TEMPERATURE } from "../src/lab/openAiModel";
-import { canRun, READERS, runTrial } from "../src/lab/readers";
+import { canRun, READERS, runTrial, UnreadableAnswerError } from "../src/lab/readers";
 import {
   cellKey, pictureSources, recordedMessages, recordTrial, replayModel, requestHash, structureProblems, tally,
   type RecordedCell, type RecordedMessage, type RecordedModel, type RecordedTrial, type Recording,
@@ -275,10 +275,9 @@ async function record(page: Page): Promise<void> {
       try {
         trials.push(await recordTrial(seed, await runTrial({ ...job, model, renderer, seed })));
       } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
         // Only an answer that cannot be read is a result. Anything else is a fault of this program or the server.
-        if (!(error instanceof SyntaxError) && !/has no score|JSON object/.test(message)) throw error;
-        trials.push({ seed, decision: null, score: null, error: message, steps: [] });
+        if (!(error instanceof UnreadableAnswerError)) throw error;
+        trials.push({ seed, decision: null, score: null, error: error.message, steps: [] });
       }
     }
     const cell: RecordedCell = { model: info.id, scenario: job.scenario.id, armed: job.armed, reader: job.reader, trials };
@@ -295,14 +294,16 @@ async function record(page: Page): Promise<void> {
   const order = models.map(({ id }) => id);
   const keptCells = previous?.cells.filter((cell) => cell.model !== info.id) ?? [];
   const allCells = [...keptCells, ...cells].sort((a, b) => order.indexOf(a.model) - order.indexOf(b.model));
-  const used = new Set(allCells.flatMap((cell) => cell.trials.flatMap((trial) => trial.steps.map((step) => step.request))));
+  const allResponses = { ...previous?.responses, [info.id]: responses };
+  // Taken from the answers and not from the steps, because a run that failed has no steps.
+  const answered = new Set(Object.values(allResponses).flatMap((byPrompt) => Object.keys(byPrompt)));
   const recording: Recording = {
     schemaVersion: 1,
     recordedAt: new Date().toISOString(),
     ...shared,
     models: [...others, info].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)),
-    requests: Object.fromEntries(Object.entries({ ...previous?.requests, ...requests }).filter(([hash]) => used.has(hash))),
-    responses: { ...previous?.responses, [info.id]: responses },
+    requests: Object.fromEntries(Object.entries({ ...previous?.requests, ...requests }).filter(([hash]) => answered.has(hash))),
+    responses: allResponses,
     cells: allCells,
   };
   mkdirSync(LAB_DIR, { recursive: true });

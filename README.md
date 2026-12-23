@@ -110,7 +110,7 @@ Ignore node_modules, dist, and generated files.
 
 | Variable | Required | Description |
 |---|---|---|
-| `LAB_LLM_BASE_URL` | For the relay | Base URL of an OpenAI-compatible API |
+| `LAB_LLM_BASE_URL` | For the relay | Base URL of an OpenAI-compatible API. With a key it has to be `https://`, except on this machine |
 | `LAB_LLM_MODEL` | For the relay | Model name sent to that API |
 | `LAB_LLM_API_KEY` | For hosted models | API key, read by the relay and by `npm run experiment` |
 | `API_PORT` | No | Port of the relay (default: `3001`) |

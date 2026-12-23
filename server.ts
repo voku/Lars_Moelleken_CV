@@ -7,6 +7,7 @@
  */
 import dotenv from "dotenv";
 import express from "express";
+import { keyHeader } from "./src/lab/openAiModel";
 
 dotenv.config({ path: ".env.local", quiet: true });
 
@@ -20,6 +21,7 @@ if (!LAB_LLM_BASE_URL || !LAB_LLM_MODEL) {
 }
 
 const endpoint = `${LAB_LLM_BASE_URL.replace(/\/+$/, "")}/chat/completions`;
+const authorization = keyHeader(LAB_LLM_BASE_URL, LAB_LLM_API_KEY);
 const app = express();
 
 // A foreign website must not be able to spend the key by pointing its own host name at this machine.
@@ -39,7 +41,7 @@ app.post("/api/v1/chat/completions", async (request, response) => {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        ...(LAB_LLM_API_KEY ? { authorization: `Bearer ${LAB_LLM_API_KEY}` } : {}),
+        ...authorization,
       },
       body: JSON.stringify({ ...request.body, model: LAB_LLM_MODEL }),
     });

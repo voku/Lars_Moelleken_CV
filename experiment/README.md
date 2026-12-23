@@ -59,6 +59,9 @@ The "this site" rows are not replayed, because they were measured on `index.html
    npm run experiment -- --model qwen3-1.7b --url http://127.0.0.1:8080/v1
    ```
 
+   Answers are kept in `experiment/.cache`, so an interrupted recording can go on. The recorder cannot see which model a server really
+   runs. If you gave it the wrong one, delete that folder before you record again.
+
 Useful options: `--only context-sandwich,tool-result-forgery`, `--readers naive,hardened`, `--trials 20` and `--dry`. A run with `--only`,
 `--readers` or `--dry` prints its results and leaves the recording alone.
 

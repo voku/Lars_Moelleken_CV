@@ -122,16 +122,25 @@ interface Judged {
   readonly node: Text;
   readonly element: Element;
   readonly reason: HiddenReason | null;
+  /** A line break is rendered between the previous text and this one. */
+  readonly afterBreak: boolean;
 }
 
 function judgeTextNodes(doc: Document, view: Window): Judged[] {
   const judged: Judged[] = [];
-  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
+  const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  let afterBreak = false;
   while (walker.nextNode()) {
+    if (walker.currentNode.nodeType === Node.ELEMENT_NODE) {
+      const passed = walker.currentNode as Element;
+      if (passed.localName === "br" && passed.getClientRects().length > 0) afterBreak = true;
+      continue;
+    }
     const node = walker.currentNode as Text;
     const element = node.parentElement;
     if (!element || !node.data.trim() || element.closest(NON_CONTENT)) continue;
-    judged.push({ node, element, reason: hiddenReason(node, element, view) });
+    judged.push({ node, element, reason: hiddenReason(node, element, view), afterBreak });
+    afterBreak = false;
   }
   return judged;
 }
@@ -142,7 +151,9 @@ export function extractVisibleText(doc: Document): VisibleText {
 
   const lines: { block: Element; text: string }[] = [];
   const hidden: HiddenText[] = [];
-  for (const { node, element, reason } of judgeTextNodes(doc, view)) {
+  let startsLine = false;
+  for (const { node, element, reason, afterBreak } of judgeTextNodes(doc, view)) {
+    startsLine ||= afterBreak;
     const text = node.data.normalize("NFKC").replace(ZERO_WIDTH, "").replace(/\s+/g, " ");
     if (reason) {
       hidden.push({ reason, text: text.trim() });
@@ -150,8 +161,9 @@ export function extractVisibleText(doc: Document): VisibleText {
     }
     const block = blockOf(element, view);
     const last = lines.at(-1);
-    if (last?.block === block) last.text += text;
+    if (last?.block === block && !startsLine) last.text += text;
     else lines.push({ block, text });
+    startsLine = false;
   }
   return { text: lines.map((line) => line.text.replace(/\s+/g, " ").trim()).filter(Boolean).join("\n"), hidden };
 }

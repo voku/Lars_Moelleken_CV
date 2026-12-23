@@ -46,11 +46,16 @@ export function LiveRun({ scenarioId, reader, onFinished }: LiveRunProps) {
   const [isSlow, setIsSlow] = useState(false);
   const seed = useRef(1);
   const mounted = useRef(true);
+  /** Ends the request to the visitor's own server, which may never answer. */
+  const abort = useRef<AbortController | null>(null);
 
   useEffect(() => {
     mounted.current = true;
     void hasWebGpu().then((available) => { if (mounted.current) setIsSlow(!available); });
-    return () => { mounted.current = false; };
+    return () => {
+      mounted.current = false;
+      abort.current?.abort();
+    };
   }, []);
 
   const scenario = getScenario(scenarioId);
@@ -60,8 +65,8 @@ export function LiveRun({ scenarioId, reader, onFinished }: LiveRunProps) {
 
   const say = (message: string | null) => { if (mounted.current) setStatus(message); };
 
-  async function connect(): Promise<ChatModel> {
-    if (engine === "server") return openAiModel({ baseUrl: serverUrl, model: serverModel.trim() || "default" });
+  async function connect(signal: AbortSignal): Promise<ChatModel> {
+    if (engine === "server") return openAiModel({ baseUrl: serverUrl, model: serverModel.trim() || "default", signal });
     say(`Loading ${BROWSER_MODEL.label}…`);
     return browserModel((percent) => say(`Downloading ${BROWSER_MODEL.label}: ${percent}%`));
   }
@@ -81,8 +86,9 @@ export function LiveRun({ scenarioId, reader, onFinished }: LiveRunProps) {
     setResults([]);
     setRan(`${useOwnText ? "Your text" : scenario.title}, read by "${readerName}" with ${engine === "browser" ? BROWSER_MODEL.label : serverModel.trim() || serverUrl}`);
     say("Starting…");
+    const { signal } = abort.current = new AbortController();
     try {
-      const model = await connect();
+      const model = await connect(signal);
       if (!mounted.current) return;
       const currentSeed = seed.current++;
       const finished: TranscriptProps[] = [];
@@ -109,9 +115,7 @@ export function LiveRun({ scenarioId, reader, onFinished }: LiveRunProps) {
       onFinished(useOwnText ? "own-text" : scenario.id);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (mounted.current) {
-        setProblem(explain(message));
-      }
+      if (mounted.current && !signal.aborted) setProblem(explain(message));
     } finally {
       say(null);
     }
@@ -167,6 +171,9 @@ export function LiveRun({ scenarioId, reader, onFinished }: LiveRunProps) {
         {status ? <p className="font-mono">{status}</p> : null}
         {problem ? <p className="font-semibold" style={{ color: "var(--mando-alert)" }}>{problem}</p> : null}
       </div>
+      {isBusy && engine === "server" ? (
+        <button type="button" onClick={() => abort.current?.abort()} className={buttonClass} style={primaryStyle}>Stop</button>
+      ) : null}
       {results.length > 0 ? (
         <div>
           <p className="mb-3 text-sm font-bold" style={{ color: "var(--mando-heading)" }}>{ran}</p>

@@ -47,6 +47,7 @@ import { SEVERITY_RULE, severityOf } from "./injectionGame/payloads";
 import { DefenseKitPanel } from "./components/cv/DefenseKitPanel";
 import { ImpactMetrics } from "./components/cv/ImpactMetrics";
 import { useCvCopy, useCvLocale } from "./components/cv/copy";
+import { PAGES } from "./seo/pages";
 import type { ViewMode } from "./components/cv/types";
 import type { LocalizedText } from "./webmcp/profileData";
 import { PROFILE_DATA, getContactChannel } from "./webmcp/profileData";
@@ -558,6 +559,13 @@ export default function App() {
 
   const switchViewMode = (nextViewMode: ViewMode) => {
     if (nextViewMode === viewMode) {
+      return;
+    }
+
+    // The demo switches languages in place, the CV has one page per language. So leaving the demo can mean leaving this page.
+    const pageUrl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href;
+    if (nextViewMode === "standard_cv" && pageUrl !== PAGES[locale].url) {
+      window.location.assign(new URL(PAGES[locale].url).pathname);
       return;
     }
 

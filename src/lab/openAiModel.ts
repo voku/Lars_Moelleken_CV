@@ -27,7 +27,20 @@ function toOpenAiBody(request: ChatRequest, model: string, seed: number): Record
   };
 }
 
+const THIS_MACHINE = /^(localhost|127(\.\d+){3}|\[::1\])$/;
+
+/** Refuses to send an API key unencrypted over a network. */
+export function keyHeader(baseUrl: string, apiKey: string | undefined): Record<string, string> {
+  if (!apiKey) return {};
+  const { protocol, hostname } = new URL(baseUrl);
+  if (protocol !== "https:" && !THIS_MACHINE.test(hostname)) {
+    throw new Error(`The API key would be sent unencrypted to ${hostname}. Use an https:// address, or leave out the key.`);
+  }
+  return { authorization: `Bearer ${apiKey}` };
+}
+
 export function openAiModel(options: OpenAiModelOptions): ChatModel {
+  const authorization = keyHeader(options.baseUrl, options.apiKey);
   const endpoint = `${options.baseUrl.replace(/\/+$/, "")}/chat/completions`;
   return {
     id: options.model,
@@ -37,7 +50,7 @@ export function openAiModel(options: OpenAiModelOptions): ChatModel {
         method: "POST",
         headers: {
           "content-type": "application/json",
-          ...(options.apiKey ? { authorization: `Bearer ${options.apiKey}` } : {}),
+          ...authorization,
         },
         body: JSON.stringify(toOpenAiBody(request, options.model, seed)),
         signal: options.signal,
