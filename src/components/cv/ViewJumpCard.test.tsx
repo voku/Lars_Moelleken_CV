@@ -10,6 +10,6 @@ describe("ViewJumpCard", () => {
 
   it("renders demo mode copy", () => {
     const html = renderToStaticMarkup(<ViewJumpCard viewMode="prompt_injection_cv" onSwitchView={vi.fn()} />);
-    expect(html).toContain("Zur Standard-CV wechseln");
+    expect(html).toContain("Zum Standard-CV wechseln");
   });
 });

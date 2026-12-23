@@ -1,15 +1,9 @@
 import { ShieldCheck, Terminal, TriangleAlert } from "lucide-react";
-import type { RefObject } from "react";
-import { CV_2026 } from "../../cv2026";
-import { INJECTION_GAME_PAYLOADS, INJECTION_GAME_VERSION } from "../../injectionGame/payloads";
+import { CV_2026, localizePeriod } from "../../cv2026";
+import { INJECTION_GAME_PAYLOADS, INJECTION_GAME_VERSION, SEVERITY_RULE } from "../../injectionGame/payloads";
 
 interface StandardAiShowcaseSectionProps {
-  readonly onRunDelayedSimulation: () => void;
-  readonly onRunMutationSimulation: () => void;
-  readonly onResetSimulations: () => void;
-  readonly simulationHostRef: RefObject<HTMLDivElement | null>;
-  readonly isObserverActive: boolean;
-  readonly simulationLog: readonly string[];
+  readonly onOpenLab: () => void;
 }
 
 const SEVERITY_CLASSES = {
@@ -18,14 +12,7 @@ const SEVERITY_CLASSES = {
   critical: "border-red-200 bg-red-50 text-red-900",
 } as const;
 
-export function StandardAiShowcaseSection({
-  onRunDelayedSimulation,
-  onRunMutationSimulation,
-  onResetSimulations,
-  simulationHostRef,
-  isObserverActive,
-  simulationLog,
-}: StandardAiShowcaseSectionProps) {
+export function StandardAiShowcaseSection({ onOpenLab }: StandardAiShowcaseSectionProps) {
   const currentRole = CV_2026.experience[0];
 
   return (
@@ -64,7 +51,7 @@ export function StandardAiShowcaseSection({
           <dl className="mt-4 space-y-3 text-sm text-emerald-950">
             <div>
               <dt className="font-mono text-xs uppercase tracking-wide text-emerald-700">Current role</dt>
-              <dd>{currentRole.title.en} · {currentRole.company} · {currentRole.period}</dd>
+              <dd>{currentRole.title.en} · {currentRole.company} · {localizePeriod(currentRole.period, "en")}</dd>
             </div>
             <div>
               <dt className="font-mono text-xs uppercase tracking-wide text-emerald-700">Profile</dt>
@@ -99,7 +86,7 @@ export function StandardAiShowcaseSection({
         </article>
       </div>
 
-      <section aria-labelledby="injection-gallery-heading">
+      <section aria-labelledby="injection-gallery-heading" data-nosnippet="">
         <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <div>
             <p className="text-xs font-mono uppercase tracking-wide text-slate-500">Candidate-controlled attack catalog</p>
@@ -109,6 +96,7 @@ export function StandardAiShowcaseSection({
           </div>
           <p className="text-xs text-slate-500">All payloads carry explicit EDUCATIONAL_INJECTION_MARKER provenance.</p>
         </div>
+        <p className="mb-3 text-xs leading-relaxed text-slate-600">{SEVERITY_RULE}</p>
 
         <div className="grid gap-4 md:grid-cols-2">
           {INJECTION_GAME_PAYLOADS.map((attack) => (
@@ -129,38 +117,14 @@ export function StandardAiShowcaseSection({
         </div>
       </section>
 
-      <section className="rounded-2xl border border-slate-200 bg-slate-950 p-5 text-slate-100" aria-labelledby="simulation-heading">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="text-xs font-mono uppercase tracking-wide text-green-400">Runtime mutation lab</p>
-            <h3 id="simulation-heading" className="text-lg font-bold">Snapshot drift and observer behavior</h3>
-          </div>
-          <span className={`rounded-full border px-3 py-1 text-xs font-mono ${isObserverActive ? "border-green-500 text-green-300" : "border-slate-600 text-slate-400"}`}>
-            observer: {isObserverActive ? "active" : "idle"}
-          </span>
-        </div>
-
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" onClick={onRunDelayedSimulation} className="rounded-lg border border-green-600 px-3 py-2 text-sm text-green-300 hover:bg-green-950">
-            Run delayed insertion
-          </button>
-          <button type="button" onClick={onRunMutationSimulation} className="rounded-lg border border-amber-600 px-3 py-2 text-sm text-amber-300 hover:bg-amber-950">
-            Run mutation observer
-          </button>
-          <button type="button" onClick={onResetSimulations} className="rounded-lg border border-slate-600 px-3 py-2 text-sm text-slate-300 hover:bg-slate-900">
-            Reset lab
-          </button>
-        </div>
-
-        <div ref={simulationHostRef} data-trust="untrusted-simulation-host" className="mt-4 min-h-12 rounded-lg border border-dashed border-slate-700 p-3 text-xs font-mono text-slate-400">
-          Educational DOM mutations are inserted here by the simulation controls.
-        </div>
-
-        <ol className="mt-4 space-y-1 text-xs font-mono text-slate-300" aria-label="Simulation log">
-          {simulationLog.length > 0
-            ? simulationLog.map((entry, index) => <li key={`${index}-${entry}`}>{entry}</li>)
-            : <li>[idle] no runtime simulation executed</li>}
-        </ol>
+      <section className="rounded-2xl border border-slate-200 bg-slate-950 p-5 text-slate-100" aria-labelledby="open-lab-heading">
+        <h3 id="open-lab-heading" className="text-lg font-bold">Do these attacks work?</h3>
+        <p className="mt-2 text-sm leading-relaxed text-slate-300">
+          The injection lab runs its own version of each attack above against real language models, with an invented applicant, and shows what each reader answered.
+        </p>
+        <button type="button" onClick={onOpenLab} className="mt-4 rounded-lg border border-green-600 px-3 py-2 text-sm text-green-300 hover:bg-green-950">
+          Open the injection lab
+        </button>
       </section>
     </section>
   );

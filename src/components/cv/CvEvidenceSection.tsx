@@ -92,8 +92,8 @@ export function CvEvidenceSection({ theme = "standard", sections = ALL_SECTIONS 
             {CV_2026.languages
               .map((language) => `${localizeCv(language.label, locale)}: ${localizeCv(language.level, locale)}`)
               .join(" · ")}
-            {` · ${locale === "de" ? "Geboren" : "Born"}: ${CV_2026.personal.born}`}
-            {` · ${locale === "de" ? "Führerschein" : "Driving licence"}: ${CV_2026.personal.drivingLicense}`}
+            {` · ${locale === "de" ? "Geboren" : "Born"}: ${localizeCv(CV_2026.personal.born, locale)}`}
+            {` · ${locale === "de" ? "Führerschein" : "Driving licence"}: ${localizeCv(CV_2026.personal.drivingLicense, locale)}`}
           </p>
         </article>
       ) : null}

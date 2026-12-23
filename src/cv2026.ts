@@ -30,6 +30,8 @@ export interface CvProjectGroup {
 }
 
 export const CV_2026 = {
+  /** Day of the last real change to the CV content. Search engines read it, so only change it together with the CV. */
+  updated: "2026-07-24",
   person: {
     name: "Lars Moelleken",
     headline: "Senior PHP Developer & Software Architect",
@@ -297,10 +299,14 @@ export const CV_2026 = {
     { label: { de: "Englisch", en: "English" }, level: { de: "gut", en: "good" } },
   ],
   personal: {
-    born: "27. November 1987",
-    drivingLicense: "Klasse B",
+    born: { de: "27. November 1987", en: "27 November 1987" },
+    drivingLicense: { de: "Klasse B", en: "Class B" },
   },
 } as const;
+
+export function localizePeriod(period: string, locale: CvLocale): string {
+  return locale === "en" ? period.replace("heute", "today") : period;
+}
 
 export function localizeCv(text: LocalizedCvText, locale: CvLocale): string {
   return text[locale];

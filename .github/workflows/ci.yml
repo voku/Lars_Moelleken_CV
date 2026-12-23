@@ -32,5 +32,8 @@ jobs:
       - name: Tests
         run: npm test
 
+      - name: Replay the recorded injection experiment
+        run: npm run experiment:verify
+
       - name: Production build
         run: npm run build

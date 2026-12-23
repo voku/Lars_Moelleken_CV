@@ -1,5 +1,5 @@
 import { RolePositioningCards } from "./RolePositioningCards";
-import { useCvCopy } from "./copy";
+import { useCvCopy, useCvLocale } from "./copy";
 import { PROFILE_DATA } from "../../webmcp/profileData";
 
 const FOCUS_TAGS = [
@@ -12,6 +12,7 @@ const ROLE_TAGS = [
 
 export function RecruiterProfileSection() {
   const copy = useCvCopy();
+  const { locale } = useCvLocale();
 
   return (
     <section id="recruiter_profile" aria-labelledby="recruiter-heading" className="bg-white p-8 rounded-2xl shadow-sm border border-gray-200">
@@ -22,9 +23,9 @@ export function RecruiterProfileSection() {
         <div>
           <dl className="space-y-4">
             <div><dt className="text-sm font-mono text-gray-500 uppercase">Name</dt><dd className="text-lg font-medium text-gray-900">{PROFILE_DATA.person.name}</dd></div>
-            <div><dt className="text-sm font-mono text-gray-500 uppercase">Rolle</dt><dd className="text-lg font-medium text-gray-900">{PROFILE_DATA.person.headline}</dd></div>
-            <div><dt className="text-sm font-mono text-gray-500 uppercase">Standort</dt><dd className="text-lg font-medium text-gray-900">{PROFILE_DATA.person.location.de}</dd></div>
-            <div><dt className="text-sm font-mono text-gray-500 uppercase">Open Source</dt><dd className="text-lg font-medium text-gray-900">Maintainer mehrerer PHP Libraries</dd></div>
+            <div><dt className="text-sm font-mono text-gray-500 uppercase">{locale === "de" ? "Rolle" : "Role"}</dt><dd className="text-lg font-medium text-gray-900">{PROFILE_DATA.person.headline}</dd></div>
+            <div><dt className="text-sm font-mono text-gray-500 uppercase">{locale === "de" ? "Standort" : "Location"}</dt><dd className="text-lg font-medium text-gray-900">{PROFILE_DATA.person.location[locale]}</dd></div>
+            <div><dt className="text-sm font-mono text-gray-500 uppercase">Open Source</dt><dd className="text-lg font-medium text-gray-900">{locale === "de" ? "Maintainer mehrerer PHP Libraries" : "Maintainer of several PHP libraries"}</dd></div>
           </dl>
         </div>
         <div>

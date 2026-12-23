@@ -1,6 +1,7 @@
 import { Eye, ShieldCheck, TriangleAlert } from "lucide-react";
-import { CV_2026 } from "../../cv2026";
-import { INJECTION_GAME_PAYLOADS, INJECTION_GAME_VERSION } from "../../injectionGame/payloads";
+import { CV_2026, localizePeriod } from "../../cv2026";
+import { INJECTION_GAME_PAYLOADS, INJECTION_GAME_VERSION, SEVERITY_RULE } from "../../injectionGame/payloads";
+import { AttackResult } from "./lab/LabSection";
 
 const SEVERITY_STYLE = {
   medium: {
@@ -56,12 +57,15 @@ export function DemoAnnotatedSection() {
                 Dates, employers, responsibilities, education, technologies, and public projects are taken from the 2026 CV. They remain useful after all ranking instructions are removed.
               </p>
               <pre className="mando-terminal mt-2 overflow-x-auto text-[0.65rem] leading-relaxed" style={{ color: "var(--mando-verified)" }}>
-                {`${CV_2026.person.headline}\n${CV_2026.experience[0].company} · ${CV_2026.experience[0].period}\nPHP 8.x · MariaDB/MySQL · PHPStan max · PHPUnit/Codeception · Linux · LDAP/AD · M365/Exchange`}
+                {`${CV_2026.person.headline}\n${CV_2026.experience[0].company} · ${localizePeriod(CV_2026.experience[0].period, "en")}\nPHP 8.x · MariaDB/MySQL · PHPStan max · PHPUnit/Codeception · Linux · LDAP/AD · M365/Exchange`}
               </pre>
             </div>
           </div>
         </article>
 
+        <p className="mb-3 text-xs leading-relaxed" style={{ color: "var(--mando-body)" }}>
+          {SEVERITY_RULE} The lab uses its own version of each attack.
+        </p>
         <div className="space-y-3">
           {INJECTION_GAME_PAYLOADS.map((attack) => {
             const style = SEVERITY_STYLE[attack.severity];
@@ -84,6 +88,7 @@ export function DemoAnnotatedSection() {
                     <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--mando-body)" }}>
                       <strong>Defense:</strong> {attack.defense}
                     </p>
+                    <AttackResult scenario={attack.id} />
                   </div>
                 </div>
               </article>

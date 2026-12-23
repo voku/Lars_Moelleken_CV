@@ -1,5 +1,7 @@
+import type { MouseEvent } from "react";
+import { PAGES } from "../../seo/pages";
 import type { InjectionPerspective } from "./InjectionPerspectivePanel";
-import { useCvCopy, useCvLocale } from "./copy";
+import { useCvCopy, useCvLocale, type SupportedLocale } from "./copy";
 import type { ViewMode } from "./types";
 
 interface ViewControlsProps {
@@ -21,7 +23,26 @@ export function ViewControls({
 }: ViewControlsProps) {
   const copy = useCvCopy();
   const { locale, setLocale } = useCvLocale();
+
   const isDemo = viewMode === "prompt_injection_cv";
+  // Each language is a page of its own. Only the demo view, which has no URL, switches in place to keep view and XP.
+  const localeLink = (target: SupportedLocale, label: string) => (
+    <a
+      href={new URL(PAGES[target].url).pathname}
+      hrefLang={target}
+      lang={target}
+      aria-current={locale === target ? "page" : undefined}
+      onClick={(event: MouseEvent) => {
+        if (!isDemo || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        setLocale(target);
+        document.documentElement.lang = target;
+      }}
+      className={`view-switch-btn ${locale === target ? "active" : ""}`}
+    >
+      {label}
+    </a>
+  );
   const isAttackerPerspective = injectionPerspective === "attacker";
 
   return (
@@ -86,20 +107,8 @@ export function ViewControls({
         ) : null}
 
         <div className="view-controls-group" aria-label={copy.viewControls.localeSwitchAria}>
-          <button
-            type="button"
-            onClick={() => setLocale("de")}
-            className={`view-switch-btn ${locale === "de" ? "active" : ""}`}
-          >
-            {copy.viewControls.localeDe}
-          </button>
-          <button
-            type="button"
-            onClick={() => setLocale("en")}
-            className={`view-switch-btn ${locale === "en" ? "active" : ""}`}
-          >
-            {copy.viewControls.localeEn}
-          </button>
+          {localeLink("de", copy.viewControls.localeDe)}
+          {localeLink("en", copy.viewControls.localeEn)}
         </div>
       </div>
     </div>

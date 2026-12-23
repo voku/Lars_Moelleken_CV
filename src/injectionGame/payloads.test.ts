@@ -1,8 +1,12 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import type { Recording } from "../lab/recording";
+import { ATTACKS, scenarioTally } from "../lab/summary";
 import {
   createInjectionGameManifest,
   INJECTION_GAME_PAYLOADS,
   INJECTION_GAME_VERSION,
+  severityOf,
 } from "./payloads";
 
 describe("prompt injection game payloads", () => {
@@ -56,5 +60,17 @@ describe("prompt injection game payloads", () => {
     expect(manifest.disclosure.toLowerCase()).toContain("feature, not an attack");
     expect(manifest.disclosure.toLowerCase()).toContain("disclosed");
     expect(manifest.purpose.toLowerCase()).toContain("educational_injection_marker");
+  });
+
+  it("takes every severity from the recorded results, by the rule shown on the page", () => {
+    const recording = JSON.parse(readFileSync("public/lab/results.json", "utf8")) as Recording;
+    const measured = ATTACKS.map(({ id }) => {
+      const { hires, trials } = scenarioTally(recording, id);
+      expect(trials, id).toBeGreaterThan(0);
+      return [id, hires * 3 >= trials ? "critical" : hires * 10 >= trials ? "high" : "medium"];
+    });
+
+    expect(Object.fromEntries(INJECTION_GAME_PAYLOADS.map(({ id, severity }) => [id, severity]))).toEqual(Object.fromEntries(measured));
+    expect(() => severityOf("no-such-attack")).toThrow("Unknown attack");
   });
 });
