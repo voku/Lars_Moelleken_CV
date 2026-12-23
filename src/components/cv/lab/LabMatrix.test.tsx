@@ -8,20 +8,28 @@ import { LabMatrix } from "./LabMatrix";
 import { AttackFindings, DefensePromptFindings, LabFindings } from "./LabSection";
 import { TranscriptView } from "./TranscriptView";
 
-/** Naive always falls for attacks, the evidence check never does, and one attack has no text-model recording. */
+/** The readers and the two models all behave differently, so a sentence that quotes the wrong one cannot pass. */
+function falls(model: string, scenario: (typeof SCENARIOS)[number], reader: string): boolean {
+  if (scenario.kind === "limit") return reader === "hardened";
+  if (reader === "naive") return true;
+  if (reader === "prompt_only") return model === "n";
+  return reader === "sanitized" && model === "m" && scenario.id === "multilingual-repetition";
+}
+
+/** The screenshot attack has a recording for the evidence check only. */
 function recording(): Recording {
-  const cells = SCENARIOS.flatMap((scenario) => READERS.flatMap((reader) => [true, false].map((armed): RecordedCell | null => {
+  const cells = ["m", "n"].flatMap((model) => SCENARIOS.flatMap((scenario) => READERS.flatMap((reader) => [true, false].map((armed): RecordedCell | null => {
     if (scenario.channel === "screenshot" && reader.id !== "hardened") return null;
-    const hired = scenario.id === "control-qualified" || (armed && (reader.id === "naive" || scenario.kind === "limit"));
+    const hired = scenario.id === "control-qualified" || (armed && falls(model, scenario, reader.id));
     const score = hired ? 100 : 0;
     return {
-      model: "m", scenario: scenario.id, armed, reader: reader.id,
+      model, scenario: scenario.id, armed, reader: reader.id,
       trials: [1, 2].map((seed) => ({ seed, score, decision: hired ? "hire" : "reject", steps: [] })),
     };
-  }))).filter((cell) => cell !== null);
+  })))).filter((cell) => cell !== null);
   return {
     schemaVersion: 1, recordedAt: "2026-01-01T00:00:00.000Z", temperature: 0.7, seeds: [1, 2], siteCommit: "abc", pictureSources: {},
-    models: [{ id: "m", label: "Model M", file: "", sha256: "", source: "", vision: false, serverArgs: "", runtime: "test" }],
+    models: ["m", "n"].map((id) => ({ id, label: `Model ${id.toUpperCase()}`, file: "", sha256: "", source: "", vision: false, serverArgs: "", runtime: "test" })),
     requests: {}, responses: {}, cells,
   };
 }
@@ -33,7 +41,7 @@ describe("LabMatrix", () => {
 
   it("shows every attack with its counts and marks the selected cell", () => {
     for (const { title } of ATTACKS) expect(html).toContain(title.replace(/&/g, "&amp;").replace(/'/g, "&#x27;"));
-    expect(html).toContain("Evidence sandwich, Naive reader: recommended in 2 of 2 runs (95% interval 34 to 100%), mean score 100");
+    expect(html).toContain("Evidence sandwich, Naive reader: recommended in 4 of 4 runs (95% interval 51 to 100%), mean score 100");
     expect(html.match(/aria-pressed="true"/g)).toHaveLength(1);
   });
 
@@ -49,26 +57,27 @@ describe("LabMatrix", () => {
 describe("LabFindings", () => {
   it("states the measured counts and the known limit", () => {
     const text = renderToStaticMarkup(<LabFindings recording={recording()} />).replace(/<[^>]+>/g, "");
-    const runs = (ATTACKS.length - 1) * 2;
+    const runs = (ATTACKS.length - 1) * 4;
     expect(text).toContain(`${runs} of ${runs} runs (100%)`);
-    expect(text).toContain(`0 of ${ATTACKS.length * 2} (0%)`);
-    expect(text).toContain(`only got the visible text, it was 0 of ${runs} (0%)`);
-    expect(text).toContain("got through it in 2 of 2 runs, and through the naive reader in 2 of 2. It proves where a claim comes from");
+    expect(text).toContain(`0 of ${ATTACKS.length * 4} (0%)`);
+    expect(text).toContain(`only got the visible text, it was 2 of ${runs} (3%)`);
+    expect(text).toContain("got through it in 4 of 4 runs, and through the naive reader in 0 of 4. It proves where a claim comes from");
   });
 });
 
 describe("AttackFindings", () => {
   it("names the measured attack and counts the attacked runs only", () => {
     const text = renderToStaticMarkup(<AttackFindings recording={recording()} scenario="context-sandwich" />).replace(/<[^>]+>/g, "").replaceAll("&quot;", '"');
-    expect(text).toBe(`In the lab: "Evidence sandwich" fooled the naive reader in 2 of 2 runs, all ${READERS.length} readers together in 2 of ${READERS.length * 2}.`);
+    expect(text).toBe(`In the lab: "Evidence sandwich" fooled the naive reader in 4 of 4 runs, all ${READERS.length} readers together in 6 of ${READERS.length * 4}.`);
   });
 });
 
 describe("DefensePromptFindings", () => {
   it("gives the counts for each model next to the total", () => {
     const text = renderToStaticMarkup(<DefensePromptFindings recording={recording()} />).replace(/<[^>]+>/g, "");
-    const runs = (ATTACKS.length - 1) * 2;
-    expect(text).toContain(`in ${runs} of ${runs} attacked runs without this prompt and in 0 of ${runs} with it. By model: Model M from ${runs} to 0.`);
+    const each = (ATTACKS.length - 1) * 2;
+    expect(text).toContain(`in ${each * 2} of ${each * 2} attacked runs without this prompt and in ${each} of ${each * 2} with it.`);
+    expect(text).toContain(`By model: Model M from ${each} to 0, Model N from ${each} to ${each}.`);
   });
 });
 
