@@ -5,7 +5,7 @@ import { UnreadableAnswerError } from "./readers";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("keyHeader", () => {
-  it.each(["https://api.example.com/v1", "http://localhost:8080/v1", "http://127.0.0.1:8080/v1", "http://[::1]:8080/v1"])("sends the key to %s", (url) => {
+  it.each(["https://api.example.com/v1", "http://localhost:8080/v1", "http://localhost.:8080/v1", "http://127.0.0.1:8080/v1", "http://[::1]:8080/v1"])("sends the key to %s", (url) => {
     expect(keyHeader(url, "k")).toEqual({ authorization: "Bearer k" });
   });
 

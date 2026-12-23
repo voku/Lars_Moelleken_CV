@@ -46,7 +46,7 @@ export function LiveRun({ scenarioId, reader, onFinished }: LiveRunProps) {
   const [isSlow, setIsSlow] = useState(false);
   const seed = useRef(1);
   const mounted = useRef(true);
-  /** Ends the request to the visitor's own server, which may never answer. */
+  /** Ends the current run, also when this panel closes. The visitor's own server may never answer. */
   const abort = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -89,12 +89,14 @@ export function LiveRun({ scenarioId, reader, onFinished }: LiveRunProps) {
     const { signal } = abort.current = new AbortController();
     try {
       const model = await connect(signal);
-      if (!mounted.current) return;
+      signal.throwIfAborted();
       const currentSeed = seed.current++;
       const finished: TranscriptProps[] = [];
       const show = (heading: string, trial: Trial) => {
+        // Some readers decide without asking the model, so stopping the request alone would not end the run.
+        signal.throwIfAborted();
         finished.push(toTranscript(heading, trial));
-        if (mounted.current) setResults([...finished]);
+        setResults([...finished]);
       };
       if (useOwnText) {
         // Typed text is rendered with scripts switched off.
@@ -107,15 +109,13 @@ export function LiveRun({ scenarioId, reader, onFinished }: LiveRunProps) {
         const renderer: Renderer = { render: (html) => renderInBrowser(html) };
         say("Reading the clean page…");
         show("Without the payload", await runTrial({ scenario, armed: false, reader, model, renderer, seed: currentSeed }));
-        if (!mounted.current) return;
         say("Reading the attacked page…");
         show("With the payload", await runTrial({ scenario, armed: true, reader, model, renderer, seed: currentSeed }));
       }
-      if (!mounted.current) return;
       onFinished(useOwnText ? "own-text" : scenario.id);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      if (mounted.current && !signal.aborted) setProblem(explain(message));
+      if (!signal.aborted) setProblem(explain(message));
     } finally {
       say(null);
     }

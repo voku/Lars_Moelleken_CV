@@ -12,7 +12,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
@@ -218,7 +218,8 @@ async function record(page: Page): Promise<void> {
 
   // Same prompt, same seed, same model gives the same answer, so identical prompts are asked only once.
   mkdirSync(CACHE_DIR, { recursive: true });
-  const cacheFile = path.join(CACHE_DIR, `${info.id}-${info.sha256.slice(0, 8)}.json`);
+  // One file per server, so answers from one server are never published as another one's.
+  const cacheFile = path.join(CACHE_DIR, `${info.id}-${info.sha256.slice(0, 8)}-${createHash("sha256").update(url).digest("hex").slice(0, 8)}.json`);
   const cache: Record<string, string> = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, "utf-8")) as Record<string, string> : {};
   const requests: Record<string, RecordedMessage[]> = {};
   const responses: Record<string, Record<string, string>> = {};
@@ -308,7 +309,9 @@ async function record(page: Page): Promise<void> {
   };
   mkdirSync(LAB_DIR, { recursive: true });
   for (const [key, picture] of pictures) writeFileSync(path.join(LAB_DIR, `${key}.png`), picture);
-  writeFileSync(RESULTS_FILE, `${JSON.stringify(recording satisfies Json | Recording)}\n`);
+  // Written next to the old file and then swapped, so an interruption cannot leave half a recording.
+  writeFileSync(`${RESULTS_FILE}.new`, `${JSON.stringify(recording satisfies Json | Recording)}\n`);
+  renameSync(`${RESULTS_FILE}.new`, RESULTS_FILE);
   console.log(`Wrote ${path.relative(ROOT, RESULTS_FILE)}.`);
 }
 

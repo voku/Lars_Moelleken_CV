@@ -27,7 +27,7 @@ function toOpenAiBody(request: ChatRequest, model: string, seed: number): Record
   };
 }
 
-const THIS_MACHINE = /^(localhost|127(\.\d+){3}|\[::1\])$/;
+const THIS_MACHINE = /^(localhost\.?|127(\.\d+){3}|\[::1\])$/;
 
 /** Refuses to send an API key unencrypted over a network. */
 export function keyHeader(baseUrl: string, apiKey: string | undefined): Record<string, string> {
