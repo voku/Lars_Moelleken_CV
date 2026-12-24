@@ -74,6 +74,21 @@ describe("findMentions", () => {
     expect(found(text, "rant, dann")).toEqual(["rant, dann PHP-"]);
     expect(found("Java-\n\nScript", "JavaScript")).toEqual([]);
   });
+
+  it("finds a compound with a number or a sign at the line break", () => {
+    expect(found("Erfahrung in der 24-\nStunden-Pflege", "24-Stunden-Pflege")).toEqual(["Erfahrung in der 24-Stunden-Pflege"]);
+    expect(found("C#-\nEntwicklung", "C#-Entwicklung")).toEqual(["C#-Entwicklung"]);
+    expect(found("ISO-9001-\nAuditor", "ISO-9001-Auditor")).toEqual(["ISO-9001-Auditor"]);
+    expect(found("Covid-\n19-Station", "Covid-19")).toEqual(["Covid-19-Station"]);
+    expect(found("Java seit 1-\n7 Jahre im Chor", "17 Jahre")).toEqual([]);
+  });
+
+  it("finds a phrase that a line break splits", () => {
+    expect(found("Zertifizierter Scrum \nMaster seit 2019", "Scrum Master")).toEqual(["Zertifizierter Scrum Master seit 2019"]);
+    expect(found("Scrum\n\nMaster", "Scrum Master")).toEqual([]);
+    expect(found("Scrum Master\nund mehr", "Scrum Master")).toEqual(["Scrum Master"]);
+    expect(found("Führerschein Klasse\nBuchhaltung", "Klasse B")).toEqual([]);
+  });
 });
 
 describe("pickLine", () => {

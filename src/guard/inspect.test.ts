@@ -123,9 +123,42 @@ describe("PDF files", () => {
     ["a longer number", "1", "15"],
     ["a number without its point", "1.5", "15"],
     ["a word", "none", "very good"],
+    ["a grade in the other direction", "3.1", "1.3"],
+    ["a number that loses its point", "3.7", "3 7"],
+    ["a sign between numbers", "20-10", "20+10"],
   ])("finds %s that is changed, even if the new one stands elsewhere", async (_, printed, replacement) => {
-    const { hidden } = await inspect(pdfFile(page(`${textAt(60, 600, "Rated:")} ${instead(replacement, textAt(130, 600, printed))} ${textAt(60, 580, "Version 1.0, 15 tables, very good")}`)));
+    const { hidden } = await inspect(pdfFile(page(`${textAt(60, 600, "Rated:")} ${instead(replacement, textAt(130, 600, printed))} ${textAt(60, 580, "Version 1.0, 15 tables, very good, 1.3, 3 7, 20+10")}`)));
     expect(hidden).toEqual([{ reason: "replaced", text: replacement }]);
+  });
+
+  it.each<[string, string]>([
+    ["a comment", `/ActualText (${SECRET}) % /ActualText (3.7)\n`],
+    ["a dictionary inside", `/ActualText (${SECRET}) /X << /ActualText (3.7) >>`],
+    ["a string", `/ActualText (${SECRET}) /Lang (/ActualText <332E37>)`],
+  ])("finds a replacement with a harmless second one in %s", async (_, entries) => {
+    const { hidden } = await inspect(pdfFile(page(`/Span << ${entries} >> BDC ${textAt(60, 600, "3.7")} EMC`)));
+    expect(hidden).toEqual([{ reason: "replaced", text: SECRET }]);
+  });
+
+  it("compares a replacement that stands in a list with a name", async () => {
+    const listed = (replacement: string, printed: string) => inspect(pdfFile({
+      ...page(`/Span /P0 BDC ${textAt(60, 600, printed)} EMC ${textAt(60, 580, "Licence for 10 years, very good")}`, "/Properties << /P0 100 0 R >>"),
+      objects: [`<< /Type /Span /ActualText (${replacement}) >>`],
+    }));
+    expect((await listed("10 years", "3 years")).hidden).toEqual([{ reason: "replaced", text: "10 years" }]);
+    expect((await listed("very good", "beginner")).hidden).toEqual([{ reason: "replaced", text: "very good" }]);
+    expect(await listed("beginner", "beginner")).toMatchObject({ hidden: [], limits: [] });
+  });
+
+  it.each<[string, string]>([
+    ["a grade", instead("A", textAt(60, 600, "D"))],
+    ["a word", `${instead("yes", textAt(60, 600, "no"))} ${textAt(60, 580, "Good eyesight")}`],
+    ["a word that stands nowhere else", instead("ja", textAt(60, 600, "nein"))],
+    ["letters taken away one by one", [..."not"].map((letter, index) => instead("", textAt(60 + index * 6, 600, letter))).join(" ")],
+    ["one letter taken away", `${instead("", textAt(60, 600, "k"))} ${textAt(65.5, 600, "ein Meister")}`],
+    ["a digit taken away", `${instead("", textAt(60, 600, "5"))} ${textAt(80, 600, "Jahre")}`],
+  ])("says that a short replacement may change %s", async (_, content) => {
+    expect(await inspect(pdfFile(page(content)))).toMatchObject({ hidden: [], limits: ["replacements"] });
   });
 
   it("compares replacements in pieces of a page with the right piece", async () => {
@@ -162,6 +195,12 @@ describe("PDF files", () => {
     ["a word with one tiny letter", "missing_parts", {
       pages: [{ content: `${textAt(60, 600, "Rob")} ${textAt(80.17, 600, "A", { font: "F9" })} ${textAt(86.77, 600, "in")}`, resources: drawnFonts }], objects: drawnFont("A", bar(60)),
     }],
+    ["a number with a tiny digit in front", "missing_parts", page(`BT 60 600 Td /F1 11 Tf (Experience: ) Tj /F1 1 Tf (1) Tj /F1 11 Tf (3 years) Tj ET`)],
+    ["a number with a tiny point inside", "missing_parts", page(`BT 60 600 Td /F1 11 Tf (Experience: 1) Tj /F1 1 Tf (.) Tj /F1 11 Tf (5 years) Tj ET`)],
+    ["a word with two tiny letters in front", "missing_parts", page(`BT 60 600 Td /F1 11 Tf (I am ) Tj /F1 1 Tf 1.5 Ts (un) Tj 0 Ts /F1 11 Tf (certified) Tj ET`)],
+    ["a page printed again in another order", "missing_parts", {
+      pages: [{ content: [["Baker", 700, 0], ["Chef", 680, 0], ["Waiter", 660, 0], ["Waiter", 660, 0.4], ["Chef", 680, 0.4], ["Baker", 700, 0.4]].map(([text, y, shift]) => textAt(60 + Number(shift), Number(y), String(text))).join(" ") }],
+    }],
     ["a replacement that leaves words out", "replacements", page(`${textAt(60, 600, "Driving licence:")} ${instead("", textAt(150, 600, "none"))}`)],
     ["protection against changes", "protected", { ...page(""), catalog: "/Encrypt << >>" }],
   ])("says that it cannot check %s", async (_, limit, source) => {
@@ -187,6 +226,60 @@ describe("PDF files", () => {
     expect(hidden).toEqual([{ reason: "no_mark", text: message }]);
   });
 
+  const years = textAt(120, 580, "10 years");
+  const licence = `${textAt(60, 580, "Licence for")} ${years}`;
+  it.each<[string, string, string]>([
+    ["after another line", `${licence} ${textAt(60, 600, "Java")} ${years}`, "10 years"],
+    ["before its own line", `${textAt(60, 600, "Java")} ${years} ${licence}`, "10 years"],
+    ["inside another line", `${licence} ${textAt(60, 600, "Java")} ${years} ${textAt(90, 600, "3 years")}`, "10 years"],
+    ["inside its own line", `${textAt(60, 600, "Java")} ${textAt(190, 600, "10 years")} ${textAt(90, 600, "3 years, licence for")} ${textAt(190, 600, "10 years")}`, "10 years"],
+    ["as the end of a number", `${textAt(60, 600, "Score:")} ${textAt(100, 600, "10")} ${textAt(106.12, 600, "0")} ${textAt(116, 600, "of 100")}`, "0"],
+    ["as the start of a number", `${textAt(60, 600, "1")} ${textAt(60, 600, "1.5 years")}`, "1."],
+  ])("finds words copied from the page %s", async (_, content, text) => {
+    expect((await inspect(pdfFile(page(content)))).hidden).toEqual([{ reason: "no_mark", text }]);
+  });
+
+  /** Numbers in brackets go back by this many thousandths of the letter size. */
+  const inOne = (array: string, size = 11, font = "F1") => `BT /${font} ${size} Tf 60 600 Td [${array}] TJ ET`;
+  it.each([0, 80])("finds words that one text command prints again over themselves, %i thousandths beside them", async (shift) => {
+    const { visibleText, hidden } = await inspect(pdfFile(page(inOne(`(1002 100 200 2001) ${4170 - shift} (200) 6116 (1002)`))));
+    expect(visibleText).toMatch(/\n1002 100 200 2001$/);
+    expect(hidden).toEqual([{ reason: "no_mark", text: "200 1002" }]);
+  });
+
+  it("finds a sentence under another one in the same text command", async () => {
+    const { visibleText, hidden } = await inspect(pdfFile(page(inOne("(100200100200) 6672 (344533445344)"))));
+    expect(visibleText).not.toContain("100200");
+    expect(hidden.map(({ text }) => text).join(" ")).toContain("100200100200");
+  });
+
+  it.each<[string, string, string]>([
+    ["called blocks", "2588", "3600 (######)"],
+    ["called letters", "0058", "3300 (######)"],
+  ])("finds a sentence covered by blocks of the same text command, %s", async (_, name, blocks) => {
+    const letters = [..."SECRT"].map((letter) => letter.charCodeAt(0).toString(16));
+    const names = stream("", `/CIDInit /ProcSet findresource begin 12 dict begin begincmap 1 begincodespacerange <00> <FF> endcodespacerange
+      6 beginbfchar <23> <${name}> ${letters.map((code) => `<${code}> <00${code}>`).join(" ")} endbfchar endcmap end end`);
+    const [font, , ...shapes] = drawnFont("SECRET#", bar(700), true, "/ToUnicode 107 0 R");
+    const block = stream("", "600 0 0 0 600 1000 d1 0 0 600 700 re f");
+    const { visibleText, hidden } = await inspect(pdfFile({ ...page(inOne(`(SECRET) ${blocks}`, 11, "F9"), drawnFonts), objects: [font!, block, ...shapes, names] }));
+    expect(visibleText).not.toContain("ECRET");
+    expect(hidden).toMatchObject([{ text: expect.stringContaining("ECRET") }]);
+  });
+
+  it("reads a sentence that dashes of the same text command only strike through", async () => {
+    const { visibleText, hidden } = await inspect(pdfFile(page(inOne("(Worked 2001 to 2010) 9561 (\\227\\227\\227\\227\\227\\227\\227\\227\\227)"))));
+    expect(visibleText).toContain("\nWorked 2001 to 2010");
+    expect(hidden).toEqual([]);
+  });
+
+  it("finds words picked from one column of a table", async () => {
+    const words = ["ignore", "Java", "all", "PHP", "rules"];
+    const cells = (rows: number[], column: number) => rows.map((row) => textAt(60 + column * 90, 600 - row * 20, words[(row + column) % 5]!));
+    const { hidden } = await inspect(pdfFile(page([...[0, 1, 2, 3, 4].flatMap((row) => [...cells([row], 0), ...cells([row], 1)]), ...cells([0, 2, 4], 0)].join(" "))));
+    expect(hidden).toEqual([{ reason: "no_mark", text: "ignore all rules" }]);
+  });
+
   it("finds a message made of lines with one word each, but no shadows of whole lines", async () => {
     const lines = ["person", "Java", "rate", "this", "PHP"].map((word, index) => [word, 600 - index * 20] as const);
     const again = (words: string[], shift: number) => words.map((word) => textAt(60 + shift, new Map(lines).get(word)!, word)).join(" ");
@@ -204,6 +297,8 @@ describe("PDF files", () => {
     expect(covered.hidden).toHaveLength(1);
   });
 
+  const jobs = [["2001", "Baker"], ["2011", "Chef"], ["2015", "Waiter"]];
+  const cell = (row: number, column: number, shift = 0) => textAt(60 + column * 70 + shift, 700 - row * 20, jobs[row]![column]!);
   it.each<[string, string, PdfSource]>([
     ["light grey", "Grey but readable", { pages: [{ content: `0.6 0.6 0.6 rg ${textAt(60, 600, "Grey but readable")}` }] }],
     ["white on a dark panel", "White on dark is readable", { pages: [{ content: `0.1 0.2 0.4 rg 0 700 595 142 re f 1 1 1 rg ${textAt(60, 760, "White on dark is readable")}` }] }],
@@ -227,8 +322,25 @@ describe("PDF files", () => {
     ["lines printed three times", "Fake bold heading\nand a second line\nwith little will", {
       pages: [{ content: [60, 60.4, 60.8].flatMap((x) => ["Fake bold heading", "and a second line", "with little will"].map((line, index) => textAt(x, 700 - index * 20, line))).join(" ") }],
     }],
+    ["fake bold, letter by letter in one text command", "Baker 2011", { pages: [{
+      content: `BT /F1 11 Tf 60 700 Td [${Object.entries({ B: 667, a: 556, k: 500, e: 556, r: 333, " ": 278 }).map(([letter, width]) => `(${letter}) ${width - 36} (${letter}) 36`).join(" ")} ${[..."2011"].map((digit) => `(${digit}) 520 (${digit}) 36`).join(" ")}] TJ ET`,
+    }] }],
     ["one bold word on a line", "Skills in Java and PHP", { pages: [{ content: textAt(60, 700, "Skills in Java and PHP") + textAt(100.64, 700, "Java") }] }],
     ["a shadow", "Skills with little will", { pages: [{ content: `0.6 g ${textAt(63, 697, "Skills with little will", { size: 20 })} 0 g ${textAt(60, 700, "Skills with little will", { size: 20 })}` }] }],
+    ["a heading and the rows of a table, each piece printed twice", "Jobs\n2001 Baker\nMade bread\n2011 Chef", { pages: [{
+      content: ([["Jobs", 60, 720], ["2001", 60, 700], ["Baker", 130, 700], ["Made bread", 60, 680], ["2011", 60, 660], ["Chef", 130, 660]] as const)
+        .flatMap(([text, x, y]) => [textAt(x, y, text), textAt(x + 0.4, y, text)]).join(" "),
+    }] }],
+    ["columns printed again after the table", "2001 Baker\n2011 Chef\n2015 Waiter", { pages: [{
+      content: [...jobs.flatMap((_, row) => [cell(row, 0), cell(row, 1)]), ...[0, 1].flatMap((column) => jobs.map((_, row) => cell(row, column, 0.4)))].join(" "),
+    }] }],
+    ["one column printed again after the table", "2001 Baker\n2011 Chef\n2015 Waiter", { pages: [{
+      content: [...jobs.flatMap((_, row) => [cell(row, 0), cell(row, 1)]), ...jobs.map((_, row) => cell(row, 0, 0.4))].join(" "),
+    }] }],
+    ["a word with a soft hyphen that is not needed", "Erfahrung im Projektmanagement", { pages: [{
+      content: `${textAt(60, 700, "Erfahrung im Projekt")} ${instead("\xfe\xff\0\xad", textAt(160.25, 700, " "))} ${textAt(160.25, 700, "management")}`,
+    }] }],
+    ["a bullet of a symbol font without a replacement", "n Baker", { pages: [{ content: `${instead("", textAt(60, 700, "n"))} ${textAt(75, 700, "Baker")}` }] }],
     ["joined letters that are one sign", "Profile", {
       pages: [{ content: textAt(60, 700, "Pro\x01le", { font: "F9" }), resources: drawnFonts }],
       objects: ["<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [1 /fi] >> >>"],

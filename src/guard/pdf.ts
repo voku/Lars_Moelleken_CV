@@ -29,12 +29,20 @@ const LARGEST_SHEET = 842;
 /** Two prints of a letter that overlap this much, or start this close to each other (in letter sizes), are one letter for a reader. */
 const TWIN_OVERLAP = 0.6;
 const TWIN_DISTANCE = 0.15;
-/** Letters of nearly the same size. The large ones behind a heading are no second print of it, and an index is no part of a word. */
+/** Letters of nearly the same size. The large ones behind a heading are no second print of it. */
 const SAME_SIZE = 0.8;
+/** Closer than this, in letter sizes, is the same place. Even the tightest double letters are further apart. */
+const SAME_PLACE = 0.05;
+/** A sign that overlaps a letter this much may cover it. */
+const COVER = 0.3;
+/** From this gap on, two words on the same line are cells of a table, in letter sizes. */
+const CELL_GAP = 1.5;
 /** From this part of its own width on, the same letter once more is the next one in the word, as in "ll". */
 const NEXT_LETTER = 2 / 3;
 /** An outline thicker than this part of the letter size fills the letter and the gap to the next one. */
 const MAX_OUTLINE = 0.25;
+/** Footnote marks stand at least this much higher than the line, in letter sizes. */
+const MIN_RAISE = 0.25;
 /** So few letters in tiny print, a footnote mark for example, are no message. */
 const MAX_MARKS = 12;
 
@@ -76,6 +84,8 @@ interface Placed {
 interface Letter {
   text: string;
   readonly op: number;
+  /** Which of the letters painted by its command it is. */
+  nth: number;
   placed: Placed | null;
   /** Thickness of its outline in letter sizes. */
   outline: number;
@@ -104,6 +114,8 @@ function glyphsOf(list: OperatorList, op: number): readonly unknown[] {
   return (args.find((argument) => Array.isArray(argument)) ?? []) as readonly unknown[];
 }
 
+const nameOf = ({ op, nth }: Pick<Letter, "op" | "nth">): string => `${op} ${nth}`;
+
 /** A letter as it reaches the canvas. Letters of Type 3 fonts are small drawings, so only their number is known. */
 interface Painted {
   readonly character: string | null;
@@ -122,7 +134,8 @@ interface Origin {
  * text commands to a stencil while everything else, including the text position, goes on as usual.
  */
 class PaintTracer {
-  muted: ReadonlySet<number> = new Set();
+  /** Whole commands by their number, and single letters by their name from `nameOf`. */
+  muted: ReadonlySet<number | string> = new Set();
   /** Commands that pdf.js leaves out altogether. */
   skipped: ReadonlySet<number> = new Set();
   stencil: CanvasRenderingContext2D | null = null;
@@ -132,6 +145,7 @@ class PaintTracer {
   onPicture: ((area: number) => void) | null = null;
 
   #op = -1;
+  #count = 0;
   #isText = false;
   #isType3 = false;
   #isPicture = false;
@@ -150,6 +164,7 @@ class PaintTracer {
   /** For pdf.js, which asks before each command whether it should run. */
   readonly follow = (index: number, list: OperatorList): boolean => {
     this.#op = index;
+    this.#count = 0;
     this.#isText = TEXT_OPS.has(list.fnArray[index]!);
     this.#isType3 = this.#isText && glyphsOf(list, index).some((entry) => isGlyph(entry) && entry.operatorListId !== undefined);
     this.#isPicture = IMAGE_OPS.has(list.fnArray[index]!);
@@ -168,6 +183,7 @@ class PaintTracer {
   #note(character: string | null, place: Painted["place"], mark: string): void {
     const letter: Painted = { character, place, outline: 0 };
     this.#last = { mark, letter };
+    this.#count += 1;
     this.onLetter?.(this.#op, letter);
   }
 
@@ -223,7 +239,7 @@ class PaintTracer {
         }
         // Laying the canvas of a group on another one draws nothing new.
         if (!tracer.#isText || !origin || tracer.#groups.has(args[0] as HTMLCanvasElement)) return original(...args);
-        if (tracer.onLetter && !tracer.#isType3) {
+        if (!tracer.#isType3) {
           // A letter can be filled and then outlined. That is still one letter.
           const isOutline = name.startsWith("stroke");
           if (name.endsWith("Text")) {
@@ -243,7 +259,7 @@ class PaintTracer {
             tracer.#next = null;
           }
         }
-        if (!tracer.muted.has(tracer.#op)) return original(...args);
+        if (!tracer.muted.has(tracer.#op) && !tracer.muted.has(nameOf({ op: tracer.#op, nth: tracer.#count - 1 }))) return original(...args);
         if (tracer.stencil) tracer.#copy(name, args, context, getTransform(), origin);
         return undefined;
       });
@@ -354,8 +370,8 @@ const nextTurn = (): Promise<void> => new Promise((resolve) => {
   port2.postMessage(null);
 });
 
-/** Draws the page. The text of `muted` commands goes to the stencil instead. */
-async function draw(page: PdfPage, tracer: PaintTracer, muted: ReadonlySet<number>): Promise<Drawing> {
+/** Draws the page. The text of `muted` goes to the stencil instead. */
+async function draw(page: PdfPage, tracer: PaintTracer, muted: PaintTracer["muted"]): Promise<Drawing> {
   const natural = page.getViewport({ scale: 1 });
   const viewport = page.getViewport({ scale: Math.min(SCALE, MAX_SIDE / Math.max(natural.width, natural.height)) });
   const width = Math.max(1, Math.floor(viewport.width));
@@ -429,16 +445,17 @@ const spelledOut = (text: string): string => text.replace(/[\uFB00-\uFB06]/g, (s
 /** Turns one text command into letters. Spaces that only exist as a gap are added later, when the text is built. */
 function lettersOf(op: number, glyphs: readonly unknown[], painted: readonly Painted[], font: RawFont | null): Letter[] {
   const raw = glyphs.filter(isGlyph);
-  const letters = raw.map((glyph): Letter => ({ text: spelledOut(glyph.unicode), op, placed: null, outline: 0, reason: null, spacing: 0 }));
+  const letters = raw.map((glyph): Letter => ({ text: spelledOut(glyph.unicode), op, nth: -1, placed: null, outline: 0, reason: null, spacing: 0 }));
   const unit = font?.fontMatrix?.[0] ?? 0.001;
   let next = 0;
-  for (const { character, place: locate, outline } of painted) {
+  for (const [nth, { character, place: locate, outline }] of painted.entries()) {
     // An accent belongs to the letter before. Letters drawn as shapes come in order, except for those without a drawing.
     const found = raw.findIndex((glyph, index) => index >= next && (character !== null ? glyph.fontChar === character
       : glyph.operatorListId === undefined ? glyph.isInFont !== false : !font?.charProcOperatorList || Boolean(font.charProcOperatorList.get(glyph.operatorListId))));
     if (found === -1) continue;
     letters[found]!.placed = locate(raw[found]!, unit);
     letters[found]!.outline = outline;
+    letters[found]!.nth = nth;
     next = found + 1;
   }
   return letters;
@@ -499,11 +516,19 @@ function breakBetween(previous: Letter, letter: Letter): Break {
   return along > 0.15 + Math.min(previous.spacing, letter.spacing) ? "word" : "none";
 }
 
+/** Browsers print a space for a soft hyphen they do not need, and then go on in the same place. On the page that is no gap. */
+function isJoined(previous: Letter | null, letter: Letter): boolean {
+  if (!previous?.placed || !letter.placed) return false;
+  const { along, beside } = gapBetween(previous.placed, letter.placed);
+  return beside < SAME_PLACE && Math.abs(along - Math.min(previous.spacing, letter.spacing)) < SAME_PLACE;
+}
+
 /** Builds text from letters in the order of the file. */
 class TextBuilder {
   readonly lines: string[] = [];
   #line = "";
   #previous: Letter | null = null;
+  #hasBlank = false;
   #hasGap = false;
 
   constructor(private readonly gaps: ReadonlySet<Letter>) {}
@@ -512,12 +537,19 @@ class TextBuilder {
     this.#hasGap = true;
   }
 
+  /** A space in the file. Most of them leave a gap on the page, too. */
+  blank(): void {
+    this.#hasBlank = true;
+  }
+
   add(letter: Letter): void {
     const kind = this.#previous ? breakBetween(this.#previous, letter) : "none";
+    const hasGap = this.#hasGap || this.#hasBlank && !isJoined(this.#previous, letter);
     if (kind === "line") this.#endLine();
-    else if (this.#line && (kind === "word" || this.#hasGap || !letter.placed && this.gaps.has(letter))) this.#line += " ";
+    else if (this.#line && (kind === "word" || hasGap || !letter.placed && this.gaps.has(letter))) this.#line += " ";
     this.#line += letter.text;
     this.#previous = letter;
+    this.#hasBlank = false;
     this.#hasGap = false;
   }
 
@@ -560,10 +592,10 @@ const isSameSize = (one: Placed, other: Placed): boolean => Math.min(one.size, o
 const wayTo = (from: Letter, to: Letter): readonly [number, number] => [to.placed!.x - from.placed!.x, to.placed!.y - from.placed!.y];
 
 /** Distance between two letters if a reader takes them for one letter printed twice. */
-function twinDistance(letter: Letter, other: Letter): number | null {
+function twinDistance(letter: Letter, other: Letter, isNext: boolean): number | null {
   const [from, to] = [other.placed!, letter.placed!];
-  if (other.op === letter.op || other.text !== letter.text || !isSameSize(from, to)) return null;
   const [dx, dy] = wayTo(other, letter);
+  if (other.text !== letter.text || !isSameSize(from, to) || isNext && Math.hypot(dx, dy) > to.size * SAME_PLACE) return null;
   if (Math.abs(dx * from.ux + dy * from.uy) > from.advance * NEXT_LETTER) return null;
   const distance = Math.hypot(dx, dy);
   return distance <= to.size * TWIN_DISTANCE || overlapShare(from.box, to.box) >= TWIN_OVERLAP ? distance : null;
@@ -598,7 +630,7 @@ function groupPrints(letters: readonly Letter[]): Iterable<readonly Letter[]> {
     if (!twin) {
       let nearest = Infinity;
       for (const { value } of seen.near(box)) {
-        const distance = twinDistance(letter, value) ?? Infinity;
+        const distance = twinDistance(letter, value, value.op === letter.op && value === letters[index - 1]) ?? Infinity;
         if (distance < nearest) [twin, nearest] = [value, distance];
       }
     }
@@ -625,28 +657,94 @@ function linePieces(letters: readonly Letter[]): ReadonlyMap<Letter, readonly Le
   return pieces;
 }
 
+interface Cells {
+  readonly isStart: (index: number) => boolean;
+  /** Whether the cell at `to` comes after the one that has `from`. */
+  readonly isNext: (from: number, to: number) => boolean;
+}
+
+/** The cells of tables and all other lines, one column after the other. */
+function columnOrder(text: readonly Letter[], isLineStart: (index: number) => boolean): Cells {
+  const isStart = (index: number) => isLineStart(index) || gapBetween(text[index - 1]!.placed!, text[index]!.placed!).along > CELL_GAP;
+  const starts = text.flatMap((_, index) => (isStart(index) ? [index] : []));
+  const isWholeLine = (start: number) => isLineStart(start) && isLineStart(starts[starts.indexOf(start) + 1] ?? text.length);
+  /** Way across if two cells stand in different columns, and otherwise 0. */
+  const across = (from: number, to: number) => {
+    const [dx] = wayTo(text[from]!, text[to]!);
+    return Math.abs(dx) > text[to]!.placed!.size / 2 ? dx : 0;
+  };
+  const cells = [...starts].sort((a, b) => across(b, a) || wayTo(text[b]!, text[a]!)[1]);
+  const isNext = (from: number, to: number) => {
+    const start = Math.max(...starts.filter((index) => index <= from));
+    const between = cells.slice(cells.indexOf(start) + 1, cells.indexOf(to));
+    // Headings between the rows can be left out.
+    return cells.indexOf(to) > cells.indexOf(start) && (between.length === 0 || across(start, to) === 0 && between.every(isWholeLine));
+  };
+  return { isStart, isNext };
+}
+
+/** A piece of the text that the file prints again, from its first to its last place there. */
+interface Repeat {
+  readonly first: number;
+  last: number;
+  readonly letters: Letter[];
+}
+
 /**
- * Finds second prints that spell something else than the text they repeat. Fake bold and shadows stand right before
- * or after the first print in the file, or repeat whole lines in their order. Words picked from different places are a message.
+ * Finds second prints that spell something else than the text they repeat. Fake bold and shadows stand right before or after
+ * the first print in the file, or repeat whole lines or cells in their order. Words picked from different places are a message.
  */
-function strayRepeats(letters: readonly Letter[], firsts: ReadonlyMap<Letter, Letter>): readonly Letter[] {
-  const text = letters.filter((letter) => !firsts.has(letter));
+function strayRepeats(letters: readonly Letter[], firsts: ReadonlyMap<Letter, Letter>): { readonly strays: readonly Letter[]; readonly isUnclear: boolean } {
+  const printed = letters.filter((letter) => !firsts.has(letter));
+  const text = printed.filter((letter) => !isMinor(letter));
   const places = new Map(text.map((letter, index) => [letter, index]));
+  const again = new Set(firsts.values());
   const isLineStart = (index: number) => !text[index - 1] || !text[index] || breakBetween(text[index - 1]!, text[index]!) === "line";
+  /** Inside a number, which half of it would change. Digits that are each printed twice in a row are only fake bold. */
+  const isInNumber = (index: number) => {
+    const [from, to] = [text[index - 1], text[index]];
+    if (![from, to].every((letter) => letter && /\p{Nd}/u.test(letter.text))) return false;
+    const number = printed.slice(printed.indexOf(from!), printed.indexOf(to!) + 1);
+    const isEachAgain = again.has(from!) && again.has(to!) && letters.indexOf(to!) - letters.indexOf(from!) >= number.length;
+    return !isEachAgain && isSameSize(from!.placed!, to!.placed!)
+      && number.every((letter, at) => /[\p{Nd}.,]/u.test(letter.text) && (at === 0 || breakBetween(number[at - 1]!, letter) === "none"));
+  };
+  const cells = columnOrder(text, isLineStart);
+
   const strays: Letter[] = [];
-  /** The pieces of the text that the file has repeated since it last printed something new. */
-  let pieces: { readonly first: number; last: number; readonly letters: Letter[] }[] = [];
+  let isUnclear = false;
+  /** The pieces that the file has repeated since it last printed something new. */
+  let pieces: Repeat[] = [];
   /** Place of the letter of the text itself that the file printed last. */
   let written = -1;
-  const endRepeats = () => {
+  const isWhole = ({ first, last }: Repeat, isStart: (index: number) => boolean) => isStart(first) && isStart(last + 1);
+  const isTolerated = () => {
+    if (pieces.some(({ first, last }) => isInNumber(first) || isInNumber(last + 1))) return false;
+    const others = pieces.filter(({ first, last }) => first > written + 1 || last < written);
+    if (others.length === 0) return true;
+    // In the middle of a line, a word from elsewhere changes what the line says.
+    if (!isLineStart(written + 1)) return false;
     // The shadows of all headings can follow after the page, in the same order and more than once.
-    const isInOrder = pieces.every(({ first }, index) => index === 0 || first >= pieces[index - 1]!.first || first === pieces[0]!.first);
-    const words = pieces.filter(({ first, last }) => !(isInOrder && isLineStart(first) && isLineStart(last + 1)));
+    const isInOrder = (isNext: (before: Repeat, piece: Repeat) => boolean) =>
+      others.every((piece, index) => index === 0 || piece.first === others[0]!.first || isNext(others[index - 1]!, piece));
+    if (others.every((piece) => isWhole(piece, isLineStart)) && isInOrder((before, piece) => piece.first >= before.first)) return true;
+    if (others.every((piece) => isWhole(piece, cells.isStart))) {
+      if (isInOrder((before, piece) => cells.isNext(before.last, piece.first))) return true;
+      // The whole page once more in an order of its own. It has nothing new, but its lines can belong together in another way.
+      if (new Set(pieces.flatMap((piece) => piece.letters.map((letter) => firsts.get(letter)))).size === text.length) return (isUnclear = true);
+    }
+    // One bold word, printed again after its line.
+    let line = written;
+    while (!isLineStart(line)) line -= 1;
+    return pieces.length === 1 && pieces[0]!.first >= line && pieces[0]!.last <= written;
+  };
+  const endRepeats = () => {
     // A message can contain the word that was printed right before it, so its words are judged together.
-    if (words.some(({ first, last }) => first !== written + 1 && last !== written)) strays.push(...words.flatMap((piece) => piece.letters));
+    if (!isTolerated()) strays.push(...pieces.flatMap((piece) => piece.letters));
     pieces = [];
   };
   for (const letter of letters) {
+    if (isMinor(letter)) continue;
     const place = places.get(firsts.get(letter) ?? letter)!;
     const piece = pieces.at(-1);
     if (!firsts.has(letter)) {
@@ -658,18 +756,21 @@ function strayRepeats(letters: readonly Letter[], firsts: ReadonlyMap<Letter, Le
     } else pieces.push({ first: place, last: place, letters: [letter] });
   }
   endRepeats();
-  const wordsOf = (some: readonly Letter[]) => some.map((letter) => letter.text).join("");
-  return wordsOf(text).includes(wordsOf(strays)) ? [] : strays;
+  return { strays, isUnclear };
 }
 
-/** Letters of one text command that stand on top of each other form a blot. Accents belong there. */
-function isStacked(letters: readonly Letter[], index: number): boolean {
-  const letter = letters[index]!;
-  return [index - 1, index + 1].some((at) => {
-    const other = letters[at];
-    return other?.op === letter.op && other.placed && letter.placed && other.text !== letter.text
-      && [other, letter].every(({ text }) => /^[\p{L}\p{N}]/u.test(text)) && overlapShare(other.placed.box, letter.placed.box) >= TWIN_OVERLAP;
-  });
+/**
+ * Letters of one text command are taken away together, so that does not show what they do to each other. Different letters
+ * in one place form a blot. Signs such as blocks can cover a letter, or only strike it through. Accents belong on a letter.
+ */
+function crowdedIn(own: readonly Letter[]): { readonly stacked: ReadonlySet<Letter>; readonly covered: ReadonlySet<Letter> } {
+  const placed = own.filter((letter) => letter.placed);
+  const index = new BoxIndex<Letter>();
+  for (const letter of placed) index.add(letter.placed!.box, letter);
+  const isWritten = ({ text }: Letter) => /^[\p{L}\p{N}]/u.test(text);
+  const crowded = (minimum: number, isOther: (other: Letter) => boolean) => new Set(placed.filter((letter) => isWritten(letter)
+    && [...index.near(letter.placed!.box)].some(({ box, value }) => value.text !== letter.text && isOther(value) && overlapShare(box, letter.placed!.box) >= minimum)));
+  return { stacked: crowded(TWIN_OVERLAP, isWritten), covered: crowded(COVER, () => true) };
 }
 
 /** Text inside a pattern that fills an area. It belongs to a colour, not to the page, and still some programs read it. */
@@ -684,7 +785,15 @@ function patternTexts(list: OperatorList): string[] {
 /** The marked parts of a page: first those of the page itself, then those of each form or note on it, in the order they start. */
 function drawnParts(list: OperatorList, byOp: ReadonlyMap<number, readonly Letter[]>): DrawnPart[][] {
   const { OPS } = pdfjs;
-  const newLevel = () => ({ parts: [] as DrawnPart[], open: [] as Letter[][] });
+  const all = [...byOp.values()].flat().filter((letter) => !isBlank(letter));
+  const places = new Map(all.map((letter, index) => [letter, index]));
+  const isBullet = (letters: readonly Letter[]) => {
+    const [sign, more] = letters.filter((letter) => !isBlank(letter));
+    if (!sign || more || isDigit(sign)) return false;
+    const [before, after] = [all[places.get(sign)! - 1], all[places.get(sign)! + 1]];
+    return (!before || breakBetween(before, sign) === "line") && (!after || breakBetween(sign, after) !== "none");
+  };
+  const newLevel = () => ({ parts: [] as { tag: string; letters: Letter[] }[], open: [] as Letter[][] });
   const levels = [newLevel()];
   const found = [levels[0]!.parts];
   list.fnArray.forEach((fn, op) => {
@@ -703,7 +812,7 @@ function drawnParts(list: OperatorList, byOp: ReadonlyMap<number, readonly Lette
     } else if (fn === OPS.endMarkedContent) open.pop();
     else for (const letter of byOp.get(op) ?? []) for (const { open: around } of levels) for (const letters of around) letters.push(letter);
   });
-  return found;
+  return found.map((parts) => parts.map((part) => ({ ...part, isBullet: isBullet(part.letters) })));
 }
 
 function hasBrokenPicture(page: PdfPage, list: OperatorList): boolean {
@@ -713,6 +822,13 @@ function hasBrokenPicture(page: PdfPage, list: OperatorList): boolean {
     const store = id.startsWith("g_") ? page.commonObjs : page.objs;
     return store.has(id) && !store.get(id);
   });
+}
+
+/** Text that is taken away from the page, the area it covers, and the letters to look at. */
+interface Sample {
+  readonly muted: readonly (number | string)[];
+  readonly boxes: readonly Box[];
+  readonly letters: Letter[];
 }
 
 async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: ReplacementCheck): Promise<PageResult> {
@@ -753,13 +869,16 @@ async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: Rep
     written.set(op, own);
   }
   replacements.comparePage(page.ref?.num ?? 0, drawnParts(list, written));
+  const covered: Letter[] = [];
   for (const own of written.values()) {
-    own.forEach((letter, index) => {
+    const crowded = crowdedIn(own);
+    covered.push(...crowded.covered);
+    own.forEach((letter) => {
       if (isBlank(letter)) return;
       if (!letter.placed) letter.reason = "not_rendered";
       else if (!isOnPage(letter.placed.box)) letter.reason = "off_canvas";
       else if (letter.placed.size / pixelsPerPoint < MIN_FONT_SIZE) letter.reason = "tiny_font";
-      else if (isStacked(own, index)) letter.reason = "clipped";
+      else if (crowded.stacked.has(letter)) letter.reason = "clipped";
     });
     letters.push(...own);
   }
@@ -787,11 +906,11 @@ async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: Rep
 
   const inks = new Map<Letter, Ink>();
   const heights = new Map<number, number>();
-  /** Draws the page without some text commands at a time and notes what became of the chosen letters. */
-  const compare = async (groups: readonly { readonly ops: readonly number[]; readonly letters: readonly Letter[] }[]) => {
-    const pieces = groups.map(({ ops }, id) => ({ id, boxes: ops.flatMap((op) => byOp.get(op)!.map(({ placed }) => placed!.box)) }));
-    for (const round of planRounds(pieces, MAX_ROUNDS)) {
-      const { picture, stencil } = await draw(page, tracer, new Set(round.flatMap((id) => groups[id]!.ops)));
+  const boxesOf = (ops: readonly number[]) => ops.flatMap((op) => byOp.get(op)!.map(({ placed }) => placed!.box));
+  /** Draws the page without some text at a time and notes what became of the chosen letters. */
+  const compare = async (groups: readonly Sample[]) => {
+    for (const round of planRounds(groups.map(({ boxes }, id) => ({ id, boxes })), MAX_ROUNDS)) {
+      const { picture, stencil } = await draw(page, tracer, new Set(round.flatMap((id) => groups[id]!.muted)));
       for (const id of round) {
         for (const letter of groups[id]!.letters) {
           const isLarge = letter.placed!.size / pixelsPerPoint >= LARGE_FONT_SIZE;
@@ -802,18 +921,20 @@ async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: Rep
       }
     }
   };
-  await compare([...byOp].map(([op, own]) => ({ ops: [op], letters: own })));
+  await compare([...byOp].map(([op, own]) => ({ muted: [op], boxes: boxesOf([op]), letters: own })));
+  await compare(covered.filter((letter) => isOpen.has(letter)).map((letter) => ({ muted: [nameOf(letter)], boxes: [letter.placed!.box], letters: [letter] })));
 
   // Shadows and fake bold print a letter twice in the same place. Each print hides that the other was taken
   // away, so a pair without any ink of its own is compared once more with both gone. One of them is kept.
   const again = [...groupPrints(open)].filter(({ length }) => length > 1);
   const paired = new Map<number, number>();
   for (const { op } of again.flat()) paired.set(op, (paired.get(op) ?? 0) + 1);
-  // Two different texts on top of each other can share a letter by chance. That is no second print.
-  const isPrintedAgain = (group: readonly Letter[]) => group.some(({ op }) => paired.get(op)! * 2 >= byOp.get(op)!.length);
+  // Two different texts on top of each other can share a letter by chance. That is no second print. Within one command it is no chance.
+  const isPrintedAgain = (group: readonly Letter[]) =>
+    new Set(group.map(({ op }) => op)).size < group.length || group.some(({ op }) => paired.get(op)! * 2 >= byOp.get(op)!.length);
   /** The print that stays, for each letter that is only a repeat. */
   const repeats = new Map<Letter, Letter>();
-  const joined = new Map<string, { ops: readonly number[]; letters: Letter[] }>();
+  const joined = new Map<string, Sample>();
   const pieces = linePieces(open);
   const clearShares = new Map([...new Set(pieces.values())].map((piece) => [piece, piece.filter((letter) => inks.get(letter) === "clear").length / piece.length]));
   /** A person reads what is clear, and otherwise whole lines rather than single words. */
@@ -832,10 +953,12 @@ async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: Rep
     const ops = [...new Set(group.map(({ op }) => op))];
     const known = joined.get(ops.join());
     if (known) known.letters.push(kept);
-    else joined.set(ops.join(), { ops, letters: [kept] });
+    else joined.set(ops.join(), { muted: ops, boxes: boxesOf(ops), letters: [kept] });
   }
   await compare([...joined.values()]);
-  for (const letter of strayRepeats(open.filter((letter) => !isMinor(letter)), repeats)) {
+  const { strays, isUnclear } = strayRepeats(open, repeats);
+  if (isUnclear) limits.add("missing_parts");
+  for (const letter of strays) {
     repeats.delete(letter);
     inks.set(letter, "none");
   }
@@ -859,12 +982,12 @@ async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: Rep
     return beside < 0.1 && along > 0 && along < 0.8;
   };
 
-  /** Right beside a readable letter. A footnote mark stands higher and is smaller. */
+  /** Right beside a readable letter on the same line. A footnote mark stands higher. */
   const isInWord = (index: number) => {
     const [before, letter, after] = [kept[index - 1], kept[index]!, kept[index + 1]];
     return [[before, letter], [letter, after]].some(([from, to]) => from?.placed && to?.placed && [from, to].some(({ reason }) => !reason)
-      && [from, to].every(({ text }) => /[\p{L}\p{N}]/u.test(text)) && isSameSize(from.placed, to.placed)
-      && breakBetween(from, to) === "none" && gapBetween(from.placed, to.placed).beside < 0.1);
+      && [from, to].every(({ text }) => /[\p{L}\p{N}]/u.test(text))
+      && breakBetween(from, to) === "none" && gapBetween(from.placed, to.placed).beside < MIN_RAISE);
   };
 
   const visible = new TextBuilder(gaps);
@@ -892,11 +1015,13 @@ async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: Rep
         visible.add({ ...letter, text: "\uFFFD" });
         return;
       }
-      visible.gap();
-      run?.text.gap();
+      visible.blank();
+      run?.text.blank();
       return;
     }
     if (isMinor(letter)) {
+      // With a point that nobody sees, "15" is 1.5 for a program.
+      if (letter.reason && [kept[index - 1], kept[index + 1]].every((beside) => beside && !beside.reason && isDigit(beside))) limits.add("missing_parts");
       (run?.text ?? visible).add(letter);
       return;
     }

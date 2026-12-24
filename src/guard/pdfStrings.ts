@@ -12,7 +12,10 @@ export interface TextEntry {
 /** Drawing commands can stand in marked parts. A part has a tag and can have a replacement for all that is printed in it. */
 interface MarkedPart {
   readonly tag: string;
-  readonly replacement: string | null;
+  /** More than one is a trick: programs do not agree which one counts. */
+  readonly replacements: readonly string[];
+  /** Its entries stand in a list that only has a name here. Each page can have another list of that name, so one of them has to fit. */
+  readonly isNamed: boolean;
 }
 
 /** The marked parts of one stream of drawing commands, in the order they start. */
@@ -46,6 +49,8 @@ const named = (word: string): string =>
 const plainName = (name: string): string => name.replace(/#([0-9a-f]{2})/gi, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)));
 
 const ENTRY = new RegExp(`/(${named("ActualText")}|${named("Alt")})${GAP}`, "gi");
+/** Something with a name that is a dictionary, or a reference that can lead to one. */
+const LIST = new RegExp(`/([^\\s()<>[\\]{}/%]+)${GAP}(?:(\\d+)\\s+\\d+\\s+R|<<)`, "g");
 const FILTER = new RegExp(`/${named("Filter")}${GAP}(\\[[^\\]]*\\]|/[^\\s()<>[\\]{}/%]+|\\d+\\s+\\d+\\s+R)?`, "i");
 const CONTENTS = new RegExp(`/${named("Contents")}${GAP}(\\d+\\s+\\d+\\s+R|\\[[^\\]]*\\])`);
 const ENCRYPT = new RegExp(`/${named("Encrypt")}${GAP}(?:\\d+\\s+\\d+\\s+R|<<)`, "i");
@@ -146,14 +151,30 @@ const UNPACK: Readonly<Record<string, (data: string) => string | Promise<string>
 };
 
 /** Comments, brackets, names, numbers and commands. Strings are read by `stringAt`. */
-const TOKEN = /%[^\r\n]*|<<|<[^>]*>|\/?[^\s()<>[\]{}/%]+|\S/g;
+const TOKEN = /%[^\r\n]*|<<|>>|<[^>]*>|\/?[^\s()<>[\]{}/%]+|\S/g;
 
-/** Start of a marked part. Its tag and its entries stand between `from` and `to`. */
+/** The dictionary at a position, with everything in it. */
+function dictionaryAt(source: string, start: number): string {
+  const token = new RegExp(TOKEN);
+  token.lastIndex = start;
+  let depth = 0;
+  for (let match = token.exec(source); match; match = token.exec(source)) {
+    const [word] = match;
+    if (word === "(") token.lastIndex = stringAt(source, match.index)?.end ?? source.length;
+    else if (word === "<<") depth += 1;
+    else if (word === ">>") depth -= 1;
+    if (depth <= 0) break;
+  }
+  return source.slice(start, token.lastIndex || undefined);
+}
+
+/** Start of a marked part. Its tag and its entries stand between `from` and `to`, or in a list with a name. */
 interface Opening {
   readonly tag: string;
   readonly from: number;
   readonly to: number;
-  replacement: string | null;
+  readonly list: string | null;
+  readonly replacements: string[];
 }
 
 /** Finds where marked parts start in drawing commands. Parts of layers are left out, because pdf.js adds some of its own. */
@@ -162,18 +183,21 @@ function openingsIn(source: string): Opening[] {
   const token = new RegExp(TOKEN);
   let from = 0;
   let first = "";
+  let last = "";
   for (let match = token.exec(source); match; match = token.exec(source)) {
     const [word] = match;
     if (word.startsWith("%")) continue;
     if (word === "(") token.lastIndex = stringAt(source, match.index)?.end ?? source.length;
     if (!/^[A-Za-z'"]/.test(word) || /^(?:true|false|null|R)$/.test(word)) {
       first ||= word;
+      last = word;
       continue;
     }
     // Between these two commands stand the bytes of a picture.
     if (word === "ID") token.lastIndex += Math.max(0, source.slice(token.lastIndex).search(/\sEI(?!\S)/));
     const tag = plainName(first.slice(1));
-    if ((word === "BDC" || word === "BMC") && first.startsWith("/") && tag !== "OC") openings.push({ tag, from, to: match.index, replacement: null });
+    const list = word === "BDC" && last.startsWith("/") ? plainName(last.slice(1)) : null;
+    if ((word === "BDC" || word === "BMC") && first.startsWith("/") && tag !== "OC") openings.push({ tag, from, to: match.index, list, replacements: [] });
     from = token.lastIndex;
     first = "";
   }
@@ -258,29 +282,44 @@ export async function textEntries(data: ArrayBuffer): Promise<FoundEntries> {
   };
 
   const entries: TextEntry[] = [];
+  const isAlt = (match: RegExpExecArray): boolean => plainName(match[1]!).length === 3;
+  /** The text of an entry, which can be an object of its own. */
+  const textOf = (source: string, match: RegExpExecArray): string | null => {
+    const start = match.index + match[0].length;
+    const reference = /^(\d+)\s+\d+\s+R/.exec(source.slice(start, start + 30))?.[1];
+    const found = reference ? lookUp(reference) : stringAt(source, start);
+    if (!found) isIncomplete = true;
+    return found && decodeText(found.text).trim();
+  };
   const search = (source: string, parts: readonly Opening[], isSkipped: (at: number) => boolean) => {
     for (const match of source.matchAll(ENTRY)) {
-      if (isSkipped(match.index)) continue;
-      const start = match.index + match[0].length;
-      const reference = /^(\d+)\s+\d+\s+R/.exec(source.slice(start, start + 30))?.[1];
-      const found = reference ? lookUp(reference) : stringAt(source, start);
-      if (!found) {
-        isIncomplete = true;
-        continue;
-      }
-      const text = decodeText(found.text).trim();
-      const key = plainName(match[1]!).length === 3 ? "Alt" : "ActualText";
-      const part = key === "ActualText" ? parts.find(({ from, to }) => match.index >= from && match.index < to) : undefined;
-      if (part) part.replacement = text;
-      else if (/[\p{L}\p{N}]/u.test(text)) entries.push({ key, text });
+      const text = isSkipped(match.index) ? null : textOf(source, match);
+      if (text === null) continue;
+      const part = isAlt(match) ? undefined : parts.find(({ from, to }) => match.index >= from && match.index < to);
+      if (part) part.replacements.push(text);
+      else if (/[\p{L}\p{N}]/u.test(text)) entries.push({ key: isAlt(match) ? "Alt" : "ActualText", text });
     }
   };
   search(file, [], (at) => plain.some(({ from, to }) => at >= from && at < to));
-  const streams = sources.map(({ id, isForm, text }): MarkedStream => {
-    const parts = openingsIn(text);
-    search(text, parts, () => false);
-    return { id, isForm, parts };
+  const opened = sources.map((source) => {
+    const parts = openingsIn(source.text);
+    search(source.text, parts, () => false);
+    return { ...source, parts };
   });
+  /** What the lists with a name replace. */
+  const listed = new Map(opened.flatMap(({ parts }) => parts.flatMap(({ list }) => (list ? [[list, new Set<string>()] as const] : []))));
+  for (const source of listed.size > 0 ? [file, ...sources.map(({ text }) => text)] : []) {
+    for (const match of source.matchAll(LIST)) {
+      const texts = listed.get(plainName(match[1]!));
+      if (!texts) continue;
+      const [body] = match[2] ? bodiesOf(match[2]) : [source.slice(match.index + match[0].length - 2)];
+      const list = dictionaryAt(body ?? "", 0);
+      for (const entry of list.matchAll(ENTRY)) if (!isAlt(entry)) texts.add(textOf(list, entry) ?? "");
+    }
+  }
+  const streams = opened.map(({ id, isForm, parts }): MarkedStream => ({
+    id, isForm, parts: parts.map(({ tag, list, replacements }) => ({ tag, replacements: [...replacements, ...(list && listed.get(list)) || []], isNamed: list !== null })),
+  }));
   return { entries, streams, contentsOf, isProtected: false, isIncomplete };
 }
 
@@ -288,6 +327,8 @@ export async function textEntries(data: ArrayBuffer): Promise<FoundEntries> {
 export interface DrawnPart {
   readonly tag: string;
   readonly letters: readonly { text: string }[];
+  /** Stands at the start of a line, apart from the text after it, like the sign in front of a list entry. */
+  readonly isBullet: boolean;
 }
 
 interface Replacement {
@@ -308,16 +349,27 @@ export interface ReplacementReport {
 
 /** Joined letters, which many programs spell out this way. */
 const LIGATURE = /^(?:f?f[ijlt]?|t[tif]|[sc]t|th)$/i;
+/** Some fonts name each half of joined letters by both of them, so "ffi" is printed as "ffffi". */
+const isLigature = (text: string, printed: string): boolean => {
+  const single = (some: string) => some.replace(/(.)\1+/g, "$1");
+  return LIGATURE.test(text) && (!isReadable(printed) || single(text) === single(printed));
+};
+/** One letter of a script without capitals that the printed text does not use. Some programs write it by mistake, for emojis for example. */
+const isForeign = ({ text, printed }: Replacement): boolean => /^\p{Lo}$/u.test(text) && !/\p{Lo}/u.test(printed);
 /** Letters without a name: programs that read the file get something meaningless. */
-const NAMELESS = /[\p{Co}\uFFFD]/gu;
+const NAMELESS = /[\0\p{Co}\uFFFD]/gu;
 const isReadable = (text: string): boolean => /[\p{L}\p{N}]/u.test(text);
-const reversed = (text: string): string => [...text].reverse().join("");
+const RIGHT_TO_LEFT = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
+/** Some programs write Arabic and Hebrew letters from left to right. Numbers and Latin words among them keep their direction. */
+const reversed = (text: string): string => {
+  const turn = (some: string) => [...some].reverse().join("");
+  return RIGHT_TO_LEFT.test(text) ? turn(text).replace(/\p{N}+(?:[.,:/]\p{N}+)*|\p{Script=Latin}+/gu, turn) : text;
+};
 
-/** Tells whether a replacement only repeats what is printed. Accents, case and signs make no difference, a point in a number does. */
+/** Tells whether a replacement only repeats what is printed. Accents, case and most signs make no difference, a point in a number does. */
 function saysSame(text: string, printed: string): boolean {
-  const plain = (some: string) => some.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
-  const numbers = (some: string) => (some.normalize("NFKC").match(/\p{N}+/gu) ?? []).join(" ");
-  // Some programs write Arabic and Hebrew letters from left to right.
+  const plain = (some: string) => some.normalize("NFKD").toUpperCase().replace(/[^\p{L}\p{N}+#]+/gu, "");
+  const numbers = (some: string) => (some.normalize("NFKC").match(/\p{N}+(?:[.,]\p{N}+)*/gu) ?? []).join(" ").replaceAll(",", ".");
   return [printed, reversed(printed)].some((some) => plain(some) === plain(text) && numbers(some) === numbers(text));
 }
 
@@ -338,7 +390,7 @@ function takeNames(text: string, letters: DrawnPart["letters"]): boolean {
 export class ReplacementCheck {
   readonly #compared: Replacement[] = [];
   readonly #used = new Set<MarkedStream>();
-  /** A page has other parts than this search found, or a replacement leaves printed words out. */
+  /** A page has other parts than this search found, or a replacement leaves printed letters out. */
   #isUnclear = false;
 
   constructor(private readonly found: FoundEntries) {}
@@ -354,7 +406,7 @@ export class ReplacementCheck {
     for (const form of forms) {
       const known = streams.filter(({ isForm, parts }) => isForm && parts.length > 0 && isSame(form, parts));
       const fresh = known.filter((stream) => !this.#used.has(stream));
-      const isFitting = ({ parts }: MarkedStream) => parts.every(({ replacement }, index) => !replacement || saysSame(replacement, printedIn(form[index]!)));
+      const isFitting = ({ parts }: MarkedStream) => parts.every(({ replacements }, index) => replacements.every((text) => !text || saysSame(text, printedIn(form[index]!))));
       const match = fresh.find(isFitting) ?? known.find(isFitting) ?? fresh[0] ?? known[0];
       if (match) this.#compare(form, [match]);
     }
@@ -362,13 +414,17 @@ export class ReplacementCheck {
 
   #compare(drawn: readonly DrawnPart[], streams: readonly MarkedStream[]): void {
     for (const stream of streams) this.#used.add(stream);
-    streams.flatMap(({ parts }) => parts).forEach(({ replacement }, index) => {
-      if (replacement === null) return;
+    streams.flatMap(({ parts }) => parts).forEach(({ replacements, isNamed }, index) => {
+      const { letters, isBullet } = drawn[index]!;
       const printed = printedIn(drawn[index]!);
-      const isTaken = takeNames(replacement, drawn[index]!.letters);
-      if (isReadable(replacement)) this.#compared.push({ text: replacement, printed, isTaken });
-      // A single letter can be a bullet of a symbol font.
-      else if (letterCount(printed) > 1) this.#isUnclear = true;
+      const fitting = isNamed ? replacements.find((text) => saysSame(text, printed)) : undefined;
+      if (fitting && replacements.length > 1) this.#isUnclear = true;
+      for (const text of fitting ? [fitting] : replacements) {
+        const isTaken = takeNames(text, letters);
+        if (isReadable(text)) this.#compared.push({ text, printed, isTaken });
+        // A single letter can be a bullet of a symbol font, and some quotation marks pass for letters.
+        else if (letterCount(printed.replace(/\p{Lm}/gu, "")) > (isBullet ? 1 : 0)) this.#isUnclear = true;
+      }
     });
   }
 
@@ -378,28 +434,29 @@ export class ReplacementCheck {
     const isShown = (text: string) => isFound(text) || isFound(reversed(text));
     const hasNumber = (text: string) => /\p{N}/u.test(text);
 
-    const wrong = this.#compared.filter(({ text, printed, isTaken }) => !isTaken && !saysSame(text, printed));
+    const wrong = this.#compared.filter(({ text, printed, isTaken }) => !isTaken && !saysSame(text, printed) && !isLigature(text, printed));
     // A sign without a name says nothing that a replacement could contradict, unless the replacement says a lot more.
     const unnamed = wrong.filter(({ text, printed }) => text.split(/\s+/).length <= (printed.match(NAMELESS) ?? []).length);
     const others = wrong.filter((replacement) => !unnamed.includes(replacement));
-    // A wrong character for a single letter is a flaw of the program and no message. Many of them could be one.
-    const isFlaw = ({ text, printed }: Replacement) => !hasNumber(text) && isShown(text) && (letterCount(text) <= 3 || !isReadable(printed));
-    const flaws = others.filter((replacement) => isFlaw(replacement) && !LIGATURE.test(replacement.text));
+    // A few wrong letters can be a flaw of the program, so they are no alarm. Still, "no" can become "yes" this way.
+    const isShort = ({ text, printed }: Replacement) => !hasNumber(text) && isShown(text) && (letterCount(text) <= 3 || !isReadable(printed));
 
     // Without a known place, all that is left is to look for the words anywhere.
     const unused = this.found.streams.filter((stream) => !this.#used.has(stream))
-      .flatMap(({ parts }) => parts.flatMap(({ replacement }) => (replacement && isReadable(replacement) ? [replacement] : [])));
+      .flatMap(({ parts }) => parts.flatMap(({ replacements }) => replacements.filter(isReadable)));
     const loose = [...unused, ...this.found.entries.flatMap(({ key, text }) => (key === "ActualText" ? [text] : []))];
     // A changed number is short, and its digits often stand somewhere else as well.
     const isShortNumber = (text: string) => hasNumber(text) && letterCount(text) <= 6;
     const isPrinted = (text: string) => isShown(text) && (!isShortNumber(text) || visibleText.includes(text));
 
-    const unseen = [...others.filter((replacement) => !isFlaw(replacement)).map(({ text }) => text), ...loose.filter((text) => !isPrinted(text))].join(" ");
+    const alarms = others.filter((replacement) => !isShort(replacement)).map(({ text }) => text);
+    const unseen = [...alarms, ...loose.filter((text) => !isPrinted(text) && !alarms.includes(text))].join(" ");
+    const isAlarm = letterCount(unseen) >= 3 || hasNumber(unseen);
     return {
-      unseen: letterCount(unseen) >= 3 || hasNumber(unseen) ? unseen : "",
+      unseen: isAlarm ? unseen : "",
       unnamed: unnamed.map(({ text }) => text).join(" "),
       isOpen: this.#isUnclear || unnamed.length > 0 || this.#compared.some(({ isTaken }) => isTaken)
-        || flaws.some(({ text }) => letterCount(text) > 3) || letterCount(flaws.map(({ text }) => text).join("")) >= 12
+        || others.some((replacement) => (isAlarm ? isShort(replacement) : !isForeign(replacement)))
         || unused.length > 0 || loose.some(isShortNumber) || loose.length >= 3 && letterCount(loose.join("")) >= 12 && !isShown(loose.join("")),
     };
   }

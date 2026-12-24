@@ -42,11 +42,15 @@ export interface Mentions {
   readonly lines: readonly string[];
 }
 
-/** Joins a line that ends inside a word with the next one. The hyphen can belong to the word, so there are two ways. */
+/** Joins a line that ends inside a word or a phrase with the next one. A hyphen can belong to the word, so there are two ways. */
 function joinedLines(line: string, next: string | undefined): string[] {
-  const start = /^(.*\p{L})([-\u2010])\s*$/u.exec(line);
-  if (!start || !next || !/^\s*\p{L}/u.test(next)) return [];
-  return ["", start[2]].map((hyphen) => `${start[1]}${hyphen}${next.trimStart()}`);
+  const end = next?.trimStart();
+  if (!end) return [];
+  const [, start, hyphen] = /^(.*[\p{L}\p{N}+#])([-\u2010])\s*$/u.exec(line) ?? [];
+  if (!start) return [`${line.trimEnd()} ${end}`];
+  // Without the hyphen, "1-" and "7 years" would be 17 years.
+  const isInWord = /\p{L}$/u.test(start) && /^\p{L}/u.test(end);
+  return [...(isInWord ? [""] : []), hyphen].map((sign) => `${start}${sign}${end}`);
 }
 
 /** Every readable line with one of the words. Needs no model and is already enough to look things up. */
