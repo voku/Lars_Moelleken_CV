@@ -1,5 +1,6 @@
-import { compareRules, fixSizes, type Difference } from "./htmlRules";
-import { MAX_RIGHT, passesOn, WINDOW, windowOf } from "./htmlSettle";
+import { copyPage, type PageCopy } from "./htmlCopy";
+import { boxesIn, cutWords, MAX_RIGHT, partsOf, WINDOW, withFrame } from "./htmlFrame";
+import { passesOn, windowOf } from "./htmlSettle";
 import { planRounds, standOut, type Box, type Picture } from "./ink";
 import { parseColor } from "./visibility";
 
@@ -18,7 +19,11 @@ const MIN_INK = 0.4;
 /** The same for its height. A narrow slot can show much ink and still no letter. */
 const MIN_HEIGHT = 0.5;
 const LARGE_FONT_PX = 32;
-/** If this much ink stands where no word should be, the picture is laid out differently and says nothing. Usual is up to 0.003. */
+/** A font can have letters far smaller than its size says. In pixels. */
+const MIN_LETTER_HEIGHT = 2.5;
+/** Fewer different shapes than this for the 26 letters, and nobody can read a font. */
+const MIN_SHAPES = 13;
+/** If this much ink stands where no word should be, the words may have ink of others. Usual is up to 0.003. */
 const MAX_STRAY = 0.03;
 /** Below this, two pixels are the same for a reader. */
 const SAME = 6;
@@ -40,11 +45,9 @@ export interface Passage {
   readonly words: readonly Word[];
 }
 
-export type Print = "clear" | "faint" | "cut" | "none";
+export type Print = "clear" | "faint" | "cut" | "tiny" | "none";
 
-const HTML = "http://www.w3.org/1999/xhtml";
-const MARKER_STYLE = "all:inherit!important;display:contents!important";
-const MUTED_STYLE = `${MARKER_STYLE};visibility:hidden!important`;
+const MARKER_STYLE = "all:inherit!important;direction:inherit!important;display:contents!important";
 
 /** Part of the page that is drawn at once. */
 interface Sheet {
@@ -59,123 +62,100 @@ export interface Changes {
   readonly shifted?: { readonly elements: readonly Element[]; readonly by: number };
 }
 
-const strictly = (values: Readonly<Record<string, string | number>>): string => Object.entries(values).map(([name, value]) => `${name}:${value}!important`).join(";");
-/** The parts around the page have to be out of reach for its rules. */
-const outside = (values: Readonly<Record<string, string | number>>): string => strictly({ all: "initial", ...values });
+const written = (values: Readonly<Record<string, string | number>>): string => Object.entries(values).map(([name, value]) => `${name}:${value}`).join(";");
 const escape = (text: string): string => text.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-/** Signs that a picture file must not contain. */
-const clean = (text: string): string =>
-  text.replace(/[\0-\x08\v\f\x0e-\x1f\ufffe\uffff]/g, "").replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");
 
 /** The opened page as an SVG picture, with a marker around every text that can hide it without moving anything. */
 export class Drawing {
-  /** The rules of the page could not be compared with those of the picture. */
-  readonly isUnsure: boolean;
-  readonly #root: HTMLElement;
-  readonly #twins = new Map<Element, HTMLElement>();
-  readonly #markers = new Map<Text, HTMLElement>();
+  readonly #copy: PageCopy;
   readonly #name = `x-${Math.random().toString(36).slice(2)}`;
-  #layer = "display:none";
-  readonly #ground: string;
+  readonly #layer: string;
   readonly #look: string;
-  #parts = "";
+  readonly #ground: string;
+  #misplaced: Promise<ReadonlySet<Word>> | undefined;
 
   /** `backs` are boxes that a browser does not show, but its pictures do. */
-  constructor(doc: Document, view: Window, passages: readonly Passage[], backs: readonly HTMLElement[]) {
+  constructor(doc: Document, view: Window, private readonly passages: readonly Passage[], backs: readonly Element[]) {
     const canvas = canvasOf(doc, view);
     this.#ground = canvas.color;
-    this.#look = strictly({ "font-size": view.getComputedStyle(doc.documentElement).fontSize, "color-scheme": canvas.isDark ? "dark" : "light" });
-    this.#root = doc.documentElement.cloneNode(true) as HTMLElement;
-    const elements = [...doc.querySelectorAll<HTMLElement>("*")];
-    const twins = [this.#root, ...this.#root.querySelectorAll<HTMLElement>("*")];
-    const [texts, copies] = [doc.documentElement, this.#root].map((root) => {
-      const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-      const found: Text[] = [];
-      while (walker.nextNode()) found.push(walker.currentNode as Text);
-      return found;
-    }) as [Text[], Text[]];
-    for (const [index, twin] of twins.entries()) {
-      if (twin.localName === "style") twin.textContent = fixSizes(twin.textContent!, WINDOW);
-      if (twin.localName === "template") (twin as unknown as HTMLTemplateElement).content.replaceChildren();
-      // Names that only HTML allows, such as `<o:p>` from Word, would spoil the picture.
-      for (const { name, namespaceURI } of [...twin.attributes]) if (!namespaceURI && !/^(?!xmlns$)[A-Za-z_][\w.-]*$/.test(name)) twin.removeAttribute(name);
-      if (twin.hasAttribute("style")) twin.setAttribute("style", fixSizes(twin.getAttribute("style")!, WINDOW));
-      if (!/[^\w.-]/.test(twin.localName)) continue;
-      const plain = doc.createElement(twin.localName.replace(/[^\w.-]/g, "-"));
-      for (const { name, value } of twin.attributes) plain.setAttribute(name, value);
-      plain.append(...twin.childNodes);
-      twin.replaceWith(plain);
-      twins[index] = plain;
-    }
-    for (const [index, element] of elements.entries()) this.#twins.set(element, twins[index]!);
-    const copyOf = new Map(texts.map((text, index) => [text, copies[index]!]));
-    for (const { node } of passages) {
-      // The name is random, so a page cannot have rules for it.
-      const marker = doc.createElement(this.#name);
-      marker.setAttribute("style", MARKER_STYLE);
-      const copy = copyOf.get(node)!;
-      copy.replaceWith(marker);
-      marker.append(copy);
-      this.#markers.set(node, marker);
-    }
+    this.#look = `color-scheme:${canvas.isDark ? "dark" : "light"}`;
+    this.#copy = copyPage(doc, view, new Set(passages.map(({ node }) => node)), this.#name);
+    const set = (element: Element, name: string, value: string) => this.#copy.twins.get(element)?.style.setProperty(name, value);
     const owner = groundOwner(doc, view);
-    if (owner) this.#layer = layerOf(doc, view, owner);
-
-    const picture = new DOMParser().parseFromString(this.svg()({ left: 0, top: 0, height: SHEET }), "image/svg+xml");
-    const inner = [...picture.querySelectorAll("foreignObject *")].filter(({ localName }) => localName !== this.#name);
-    this.isUnsure = inner.length !== elements.length;
-    // What the rules of the page say stays valid, even if a rule does not fit the picture.
-    if (!this.isUnsure) for (const { index, part, names } of compareRules(doc, elements, picture, inner)) this.#pin(elements[index]!, view, part, names);
-    if (owner) this.#twins.get(owner)!.style.setProperty("background", "none", "important");
+    this.#layer = owner ? layerOf(doc, view, owner) : "display:none";
+    if (owner) set(owner, "background", "none");
     // The window has taken this over, too.
-    this.#twins.get(windowOf(doc, view).owner)!.style.setProperty("overflow", "visible", "important");
-    for (const back of backs) for (const element of [back, ...back.querySelectorAll("*")]) this.#twins.get(element)!.style.setProperty("visibility", "hidden", "important");
-  }
-
-  #pin(element: Element, view: Window, part: Difference["part"], names: ReadonlySet<string>): void {
-    const style = view.getComputedStyle(element, part);
-    const twin = this.#twins.get(element)!;
-    const values = [...names].map((name) => [name, style.getPropertyValue(name)] as const).filter(([, value]) => value !== "");
-    if (!part) {
-      for (const [name, value] of values) twin.style.setProperty(name, value, "important");
-      return;
-    }
-    if (!twin.hasAttribute(this.#name)) twin.setAttribute(this.#name, String(this.#parts.length));
-    this.#parts += `[${this.#name}="${twin.getAttribute(this.#name)!}"]:not(#a#a#a#a#a#a)${part}{${strictly(Object.fromEntries(values))}}`;
+    set(windowOf(doc, view).owner, "overflow", "visible");
+    for (const back of backs) for (const element of [back, ...back.querySelectorAll("*")]) set(element, "visibility", "hidden");
   }
 
   /** Gives back what writes down one piece of the picture. */
   svg(muted: readonly Passage[] = [], { without = [], shifted }: Changes = {}): (sheet: Sheet) => string {
+    const { twins, markers, root, rules } = this.#copy;
     const undo: (() => void)[] = [];
-    const change = (element: HTMLElement, set: () => void) => {
-      const before = element.getAttribute("style");
-      undo.push(() => (before === null ? element.removeAttribute("style") : element.setAttribute("style", before)));
-      set();
+    const change = (element: Element, name: string, value: string) => {
+      const twin = twins.get(element);
+      if (!twin) return;
+      const before = twin.style.getPropertyValue(name);
+      undo.push(() => twin.style.setProperty(name, before));
+      twin.style.setProperty(name, value);
     };
     for (const { node } of muted) {
-      const marker = this.#markers.get(node)!;
-      change(marker, () => marker.setAttribute("style", MUTED_STYLE));
+      const marker = markers.get(node);
+      marker?.setAttribute(this.#name, "off");
+      undo.push(() => marker?.removeAttribute(this.#name));
     }
-    for (const element of without) {
-      const twin = this.#twins.get(element)!;
-      change(twin, () => twin.style.setProperty("display", "none", "important"));
-    }
+    for (const element of without) change(element, "display", "none");
     for (const element of shifted?.elements ?? []) {
-      const twin = this.#twins.get(element)!;
       const [x = "0px", y = "0px"] = element.ownerDocument.defaultView!.getComputedStyle(element).translate.replace("none", "").split(" ").filter(Boolean);
-      change(twin, () => twin.style.setProperty("translate", `${x} calc(${y} + ${shifted!.by}px)`, "important"));
+      change(element, "translate", `${x} calc(${y} + ${shifted!.by}px)`);
     }
-    const page = new XMLSerializer().serializeToString(this.#root);
+    const page = new XMLSerializer().serializeToString(root);
     for (const step of undo.reverse()) step();
-    const window = { display: "block", width: `${WINDOW.width}px` };
-    const content = clean(`<${this.#name} xmlns="${HTML}" style="${escape(this.#layer)}"></${this.#name}>${page}`);
-    const rules = clean(escape(`${this.#name}::before,${this.#name}::after{content:none!important;display:none!important}${this.#parts}`));
-    // Rules for `:root` and units such as `rem` look at the outermost element, which is the picture here.
+    const style = escape(`${rules}\n${this.#name}{${MARKER_STYLE}}[${this.#name}=off]{visibility:hidden!important}`);
     return ({ left, top, height }) =>
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${WINDOW.width}" height="${height}" style="${outside({ ...window, height: `${height}px` })};${this.#look}"><style>${rules}</style>`
-      + `<rect width="100%" height="100%" style="${outside({ width: "100%", height: "100%", fill: this.#ground })}"/>`
-      + `<foreignObject x="${-left}" y="${-top}" width="${WINDOW.width}" height="${WINDOW.height}" style="${outside({ ...window, height: `${WINDOW.height}px`, x: `${-left}px`, y: `${-top}px`, overflow: "visible" })}">${content}</foreignObject></svg>`;
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${WINDOW.width}" height="${height}" style="display:block;${this.#look}"><style>${style}</style>`
+      + `<rect width="100%" height="100%" fill="${this.#ground}"/>`
+      + `<foreignObject x="${-left}" y="${-top}" width="${WINDOW.width}" height="${WINDOW.height}" style="overflow:visible">`
+      + `<div xmlns="http://www.w3.org/1999/xhtml" style="${escape(this.#layer)}"></div>${page}</foreignObject></svg>`;
   }
+
+  /** Words that stand somewhere else in the picture than on the page. Nothing can be said about them. */
+  misplaced(): Promise<ReadonlySet<Word>> {
+    return this.#misplaced ??= this.#compare();
+  }
+
+  async #compare(): Promise<ReadonlySet<Word>> {
+    for (const marker of this.#copy.markers.values()) marker.setAttribute(this.#name, "on");
+    // A picture tells nothing about its inside, but the same file as part of a page does. Browsers lay out a picture in a window of this size.
+    const picture = new DOMParser().parseFromString(this.svg()({ left: 0, top: 0, height: WINDOW.height }), "image/svg+xml");
+    for (const marker of this.#copy.markers.values()) marker.removeAttribute(this.#name);
+    return withFrame(false, { width: 300, height: 150 }, async (doc) => {
+      doc.body.style.margin = "0";
+      doc.body.append(doc.importNode(picture.documentElement, true));
+      await partsOf(doc);
+      const markers = doc.querySelectorAll(`[${this.#name}]`);
+      const places = new Map([...this.#copy.markers.keys()].map((node, index) => [node, markers[index]?.firstChild as Text | undefined]));
+      const range = doc.createRange();
+      const found = new Set<Word>();
+      for (const { node, words } of this.passages) {
+        const copy = places.get(node);
+        const starts = copy ? [...cutWords(copy.data)] : [];
+        for (const [index, word] of words.entries()) {
+          if (word.boxes.length === 0) continue;
+          const start = starts[index];
+          const boxes = start && copy ? boxesIn(range, copy, start.index, start[0].length) : [];
+          if (boxes.length !== word.boxes.length || !boxes.every((box, at) => isSamePlace(box, word.boxes[at]!))) found.add(word);
+        }
+      }
+      return found;
+    });
+  }
+}
+
+function isSamePlace(box: Box, other: Box): boolean {
+  const most = Math.max(1, (box.bottom - box.top) * 0.1);
+  return (["left", "top", "right", "bottom"] as const).every((side) => Math.abs(box[side] - other[side]) <= most);
 }
 
 /**
@@ -200,7 +180,7 @@ function layerOf(doc: Document, view: Window, owner: HTMLElement): string {
   const area = isFixed ? { left: 0, top: 0, right: WINDOW.width, bottom: WINDOW.height } : box;
   const width = 2 * WINDOW.width;
   const height = Math.max(MAX_HEIGHT, box.bottom);
-  return outside({
+  return written({
     ...Object.fromEntries(["color", "image", "size", "position", "blend-mode", "repeat"].map((name) => [`background-${name}`, own.getPropertyValue(`background-${name}`)])),
     ...(isFixed ? { "background-repeat": "repeat" } : {}),
     "background-origin": "content-box", "background-clip": "border-box", filter, opacity,
@@ -236,6 +216,7 @@ async function drawSheet(svg: (sheet: Sheet) => string, sheet: Sheet): Promise<P
 /** How much ink a word has if nothing hides it, in pixels of the picture. */
 class InkMeter {
   readonly #context: CanvasRenderingContext2D;
+  readonly #blurred = new Map<string, boolean>();
   readonly #known = new Map<string, { readonly ink: number; readonly rows: number; readonly height: number }>();
 
   constructor(doc: Document) {
@@ -243,6 +224,24 @@ class InkMeter {
     canvas.width = 1600;
     canvas.height = 400;
     this.#context = canvas.getContext("2d", { willReadFrequently: true })!;
+  }
+
+  /** True if a font draws many letters alike, for example as dots. */
+  isBlurred({ fontFamily, fontWeight, fontStyle }: CSSStyleDeclaration): boolean {
+    const font = `${fontStyle} ${fontWeight} 32px ${fontFamily}`;
+    let known = this.#blurred.get(font);
+    if (known === undefined) {
+      const context = this.#context;
+      context.setTransform(1, 0, 0, 1, 0, 0);
+      context.font = font;
+      const shapes = [..."abcdefghijklmnopqrstuvwxyz"].map((letter) => {
+        context.clearRect(0, 0, 80, 80);
+        context.fillText(letter, 10, 50);
+        return context.getImageData(0, 0, 80, 80).data.join("");
+      });
+      this.#blurred.set(font, known = new Set(shapes).size < MIN_SHAPES);
+    }
+    return known;
   }
 
   expect(text: string, style: CSSStyleDeclaration, lineHeight: number): { readonly ink: number; readonly rows: number } {
@@ -256,18 +255,20 @@ class InkMeter {
       const { width, height } = context.canvas;
       context.setTransform(SCALE, 0, 0, SCALE, 0, 0);
       context.font = font;
-      context.clearRect(0, 0, width, height);
-      const { width: advance, fontBoundingBoxAscent, fontBoundingBoxDescent } = context.measureText(shown);
-      context.fillText(shown, 4, 130);
-      const right = Math.min(width, Math.ceil((advance + 8) * SCALE));
-      const { data } = context.getImageData(0, 0, Math.max(1, right), height);
+      const { width: advance, fontBoundingBoxAscent, fontBoundingBoxDescent, actualBoundingBoxAscent, actualBoundingBoxDescent } = context.measureText(shown);
+      const up = Math.ceil(actualBoundingBoxAscent) + 2;
+      const right = Math.max(1, Math.min(width, Math.ceil((advance + 8) * SCALE)));
+      const rowCount = Math.max(1, Math.min(height, (up + Math.ceil(actualBoundingBoxDescent) + 2) * SCALE));
+      context.clearRect(0, 0, right, rowCount);
+      context.fillText(shown, 4, up);
+      const { data } = context.getImageData(0, 0, right, rowCount);
       let ink = 0;
       let first = -1;
       let last = -1;
       for (let index = 3; index < data.length; index += 4) {
         if (data[index]! < 153) continue;
         ink += 1;
-        last = Math.floor(index / 4 / Math.max(1, right));
+        last = Math.floor(index / 4 / right);
         if (first === -1) first = last;
       }
       entry = { ink, rows: last - first + 1, height: fontBoundingBoxAscent + fontBoundingBoxDescent };
@@ -291,7 +292,7 @@ interface Tally {
 export interface Prints {
   /** Null if the word was not drawn, "unknown" if too much lies in its place to look at it alone. */
   readonly printOf: (word: Word) => Print | "unknown" | null;
-  /** The picture shows the text in other places than the page. Then its answers are worth nothing. */
+  /** Texts leave ink far from their place. Then the answers are worth nothing. */
   readonly isAstray: boolean;
   /** The page is too long. Only its beginning was drawn. */
   readonly isCut: boolean;
@@ -302,22 +303,90 @@ const at = ({ data }: Picture, index: number) => [data[index]!, data[index + 1]!
 /** Letters rarely fill their box. Leaving out its edges keeps close lines apart. */
 const core = ({ left, top, right, bottom }: Box): Box => ({ left, right, top: top + (bottom - top) * 0.15, bottom: bottom - (bottom - top) * 0.15 });
 
+/** How far shadows and lines of a text reach out of its box. */
+function reachOf(element: Element, view: Window): number {
+  const { textShadow, textUnderlineOffset } = view.getComputedStyle(element.closest("a,u,ins") ?? element);
+  const shadows = textShadow === "none" ? [] : textShadow.replace(/\([^)]*\)/g, "").split(",").map((shadow) => (shadow.match(/-?[\d.]+px/g) ?? []).map((size) => Math.abs(Number.parseFloat(size))));
+  return Math.max(Number.parseFloat(textUnderlineOffset) || 0, ...shadows.map(([x = 0, y = 0, blur = 0]) => Math.max(x, y) + blur));
+}
+
+const grown = ({ left, top, right, bottom }: Box, by: number): Box => ({ left: left - by, top: top - by, right: right + by, bottom: bottom + by });
+
+/** What a piece of text changes in one sheet. */
+class Trace {
+  /** For each pixel: 0 for the same colour, otherwise 1 plus how well it stands out. */
+  readonly #levels: Uint8Array;
+  readonly #width: number;
+  /** Number of pixels that stand out. */
+  count = 0;
+
+  constructor(page: Picture, rest: Picture, private readonly sheet: Sheet) {
+    this.#width = page.width;
+    this.#levels = new Uint8Array(page.width * page.height);
+    const [left, right] = [page, rest].map(({ data }) => new Uint32Array(data.buffer)) as [Uint32Array, Uint32Array];
+    for (let pixel = 0; pixel < this.#levels.length; pixel += 1) {
+      if (left[pixel] === right[pixel]) continue;
+      const [r, g, b] = at(page, pixel * 4);
+      const [r2, g2, b2] = at(rest, pixel * 4);
+      if (Math.abs(r - r2) + Math.abs(g - g2) + Math.abs(b - b2) <= SAME) continue;
+      this.#levels[pixel] = 1 + standOut([r, g, b], [r2, g2, b2]);
+      if (this.#levels[pixel] === 3) this.count += 1;
+    }
+  }
+
+  /** Places of the first and after the last pixel in each row of the picture that crosses the box. */
+  *#rowsIn({ left, top, right, bottom }: Box): Generator<readonly [number, number]> {
+    const start = Math.max(0, Math.floor((left - this.sheet.left) * SCALE));
+    const end = Math.min(this.#width, (right - this.sheet.left) * SCALE);
+    if (start >= end) return;
+    for (let y = Math.max(0, Math.floor((top - this.sheet.top) * SCALE)); y < Math.min(this.#levels.length / this.#width, (bottom - this.sheet.top) * SCALE); y += 1) yield [y * this.#width + start, y * this.#width + end];
+  }
+
+  add(tally: Tally, box: Box, isLarge: boolean): void {
+    let rows = 0;
+    for (const [start, end] of this.#rowsIn(box)) {
+      const before = tally.clear;
+      for (let place = start; place < end; place += 1) {
+        const level = this.#levels[place]!;
+        if (level === 0) continue;
+        if (level === 3 || level === 2 && isLarge) tally.clear += 1;
+        else tally.faint += 1;
+      }
+      if (tally.clear === before) continue;
+      rows += 1;
+      tally.room += end - start;
+    }
+    // A line can go on in the next sheet.
+    tally.rows = box.top < this.sheet.top ? tally.rows + rows : Math.max(tally.rows, rows);
+  }
+
+  wipe(box: Box): void {
+    for (const [start, end] of this.#rowsIn(box)) {
+      for (let place = start; place < end; place += 1) {
+        if (this.#levels[place] === 3) this.count -= 1;
+        this.#levels[place] = 0;
+      }
+    }
+  }
+}
+
 /** Finds out what is left of each word in the drawn page. */
 export async function printsOf(doc: Document, drawing: Drawing, passages: readonly Passage[], changes: Changes = {}): Promise<Prints> {
   const view = doc.defaultView!;
   const isDrawn = ({ left, top, right, bottom }: Box) => right > 0 && left < MAX_RIGHT && bottom > 0 && top < MAX_HEIGHT;
-  // Rules can ask for the height of the window. Then a sheet has to be as high as one.
-  const isBound = [...doc.querySelectorAll("style")].some(({ textContent }) => /@(?:media|custom-media)[^{;]*(?:height|orientation|aspect-ratio)/i.test(textContent));
-  const size = isBound ? WINDOW.height : SHEET;
-  const rounds = planRounds(passages.map(({ words }, id) => ({ id, boxes: words.flatMap(({ boxes }) => boxes.map(core)).filter(isDrawn) })), MAX_ROUNDS);
+  const misplaced = await drawing.misplaced();
+  /** Height of a line of the font. The box of a turned line says nothing about it. */
+  const sizes = passages.map(({ element }) => Number.parseFloat(view.getComputedStyle(element).fontSize) * 1.15);
+  const reach = passages.map(({ element }) => reachOf(element, view));
+  const rounds = planRounds(passages.map(({ words }, id) => ({ id, boxes: words.flatMap(({ boxes }) => boxes.map((box) => (reach[id]! > 2 ? grown(box, reach[id]!) : core(box)))).filter(isDrawn) })), MAX_ROUNDS);
   const isAside = ({ right }: Box) => right > WINDOW.width;
   /** Numbers of the sheets with these texts. Odd ones lie to the right of the window. */
   const sheetsOf = (ids: readonly number[]) => new Set(ids.flatMap((id) => passages[id]!.words.flatMap(({ boxes }) => boxes.filter(isDrawn).flatMap((box) =>
-    [Math.floor(Math.max(0, box.top) / size), Math.min(MAX_HEIGHT / size - 1, Math.floor(box.bottom / size))].flatMap((row) => (isAside(box) ? [row * 2, row * 2 + 1] : [row * 2]))))));
+    [Math.floor(Math.max(0, box.top) / SHEET), Math.min(MAX_HEIGHT / SHEET - 1, Math.floor(box.bottom / SHEET))].flatMap((row) => (isAside(box) ? [row * 2, row * 2 + 1] : [row * 2]))))));
   const lowest = passages.flatMap(({ words }) => words.flatMap(({ boxes }) => boxes.filter(isDrawn).map(({ bottom }) => Math.ceil(bottom)))).reduce((most, bottom) => Math.max(most, bottom), 1);
   const sheetAt = (number: number): Sheet => {
-    const top = Math.floor(number / 2) * size;
-    return { left: (number % 2) * WINDOW.width, top, height: isBound ? size : Math.max(1, Math.min(size, lowest + 40 - top)) };
+    const top = Math.floor(number / 2) * SHEET;
+    return { left: (number % 2) * WINDOW.width, top, height: Math.max(1, Math.min(SHEET, lowest + 40 - top)) };
   };
   const complete = drawing.svg([], changes);
   const tallies = new Map<Word, Tally>();
@@ -331,53 +400,17 @@ export async function printsOf(doc: Document, drawing: Drawing, passages: readon
     for (const [index, round] of rounds.entries()) {
       if (!sheetsOf(round).has(number)) continue;
       const rest = await drawSheet(without[index]!, sheet);
-      const { width, height } = page;
-      const [left, right] = [page, rest].map(({ data }) => new Uint32Array(data.buffer)) as [Uint32Array, Uint32Array];
-      /** 0 for the same colour, otherwise 1 plus how well the pixel stands out. */
-      const levels = new Uint8Array(width * height);
-      let changed = 0;
-      for (let pixel = 0; pixel < levels.length; pixel += 1) {
-        if (left[pixel] === right[pixel]) continue;
-        const place = pixel * 4;
-        const [r, g, b] = at(page, place);
-        const [r2, g2, b2] = at(rest, place);
-        if (Math.abs(r - r2) + Math.abs(g - g2) + Math.abs(b - b2) <= SAME) continue;
-        levels[pixel] = 1 + standOut([r, g, b], [r2, g2, b2]);
-        if (levels[pixel] === 3) changed += 1;
-      }
-      let counted = 0;
+      const trace = new Trace(page, rest, sheet);
+      printed += trace.count;
       for (const id of round) {
         for (const word of passages[id]!.words) {
           const tally = tallies.get(word) ?? { clear: 0, faint: 0, rows: 0, room: 0 };
           tallies.set(word, tally);
-          for (const box of word.boxes) {
-            const isLarge = box.bottom - box.top >= LARGE_FONT_PX;
-            const top = (box.top - sheet.top) * SCALE;
-            const bottom = (box.bottom - sheet.top) * SCALE;
-            const start = Math.max(0, Math.floor((box.left - sheet.left) * SCALE));
-            const end = Math.min(width, (box.right - sheet.left) * SCALE);
-            if (start >= end) continue;
-            let rows = 0;
-            for (let y = Math.max(0, Math.floor(top)); y < Math.min(height, bottom); y += 1) {
-              const before = tally.clear;
-              for (let x = start; x < end; x += 1) {
-                const change = levels[y * width + x]!;
-                if (change === 0) continue;
-                if (change === 3) counted += 1;
-                if (change === 3 || change === 2 && isLarge) tally.clear += 1;
-                else tally.faint += 1;
-              }
-              if (tally.clear === before) continue;
-              rows += 1;
-              tally.room += end - start;
-            }
-            // A line can go on in the next sheet.
-            tally.rows = top < 0 ? tally.rows + rows : Math.max(tally.rows, rows);
-          }
+          for (const box of word.boxes) trace.add(tally, box, Math.min(box.bottom - box.top, sizes[id]!) >= LARGE_FONT_PX);
         }
       }
-      printed += changed;
-      stray += Math.max(0, changed - counted);
+      for (const id of round) for (const { boxes } of passages[id]!.words) for (const box of boxes) trace.wipe(grown(box, reach[id]! + (box.bottom - box.top) / 2));
+      stray += trace.count;
     }
   }
 
@@ -389,11 +422,18 @@ export async function printsOf(doc: Document, drawing: Drawing, passages: readon
     printOf: (word) => {
       const tally = tallies.get(word);
       if (!word.boxes.some(isDrawn)) return null;
-      if (!tally) return "unknown";
-      const { ink, rows } = meter.expect(word.text, view.getComputedStyle(inWord.get(word)!), Math.max(...word.boxes.map(({ top, bottom }) => bottom - top)));
-      if ([...word.text].length > 1 && tally.clear > tally.room * MAX_FILL) return "cut";
-      if (tally.clear > 0 && tally.clear >= ink * MIN_INK && tally.rows >= rows * MIN_HEIGHT) return "clear";
+      if (!tally || misplaced.has(word)) return "unknown";
+      const element = inWord.get(word)!;
+      const { ink, rows } = meter.expect(word.text, view.getComputedStyle(element), Math.max(...word.boxes.map(({ top, bottom }) => bottom - top)));
+      if ([...word.text].length > 1 && tally.clear > tally.room * MAX_FILL) return reachOf(element, view) > 2 ? "unknown" : "cut";
+      if (tally.clear > 0 && tally.clear >= ink * MIN_INK && tally.rows >= rows * MIN_HEIGHT) {
+        if (meter.isBlurred(view.getComputedStyle(element))) return "unknown";
+        // Dots and lines are always low.
+        return /[\p{L}\p{N}]/u.test(word.text) && Math.max(tally.rows, rows) < MIN_LETTER_HEIGHT * SCALE ? "tiny" : "clear";
+      }
       if (tally.faint > 0 && tally.clear + tally.faint >= ink * MIN_INK) return "faint";
+      // One can read a shadow that lies beside the letters.
+      if (reachOf(element, view) > word.boxes[0]!.bottom - word.boxes[0]!.top) return "unknown";
       return tally.clear > 0 ? "cut" : tally.faint > 0 ? "faint" : "none";
     },
   };
