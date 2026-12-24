@@ -39,29 +39,87 @@ export function showsBack(element: Element, view: Window): boolean {
   return face * volume < 0;
 }
 
-const SETS_APART = ["transform", "translate", "rotate", "scale", "perspective", "filter", "backdropFilter", "clipPath", "maskImage", "maskBorderSource", "offsetPath", "viewTransitionName"] as const;
+/** With one of these, everything in an element lies over or under the things beside it as one. */
+const LAYERS = ["filter", "backdropFilter", "clipPath", "maskImage", "webkitMaskBoxImageSource", "webkitBoxReflect", "viewTransitionName"] as const;
+const LAYER_CHANGES = /^(?:opacity|filter|backdropFilter)$/;
+/** These need a box that is no piece of a line. */
+const TURNS = ["transform", "translate", "rotate", "scale", "perspective", "offsetPath"] as const;
+const TURN_CHANGES = /^(?:transform|translate|rotate|scale|perspective|offset[A-Z]\w*)$/;
+const BOX = /^(?:block|flow-root|flex|grid|list-item|table|table-cell|inline-(?:block|flex|grid|table))$/;
 
-/** Everything in such an element lies over or under the things beside it as one. */
-function isStack(element: Element, view: Window): boolean {
-  const style = view.getComputedStyle(element);
-  const values = style as unknown as Readonly<Record<string, string | undefined>>;
-  return /fixed|sticky/.test(style.position) || style.zIndex !== "auto" || Number(style.opacity) < 1 || style.mixBlendMode !== "normal" || style.isolation === "isolate" || !/^(?:auto)?$/.test(style.willChange)
-    || !/^(?:none)?$/.test(style.contain) || !/^(?:normal)?$/.test(style.containerType) || !/^(?:visible)?$/.test(style.contentVisibility) || SETS_APART.some((name) => !/^(?:none)?$/.test(values[name] ?? ""))
-    || element.getAnimations().length > 0;
+/** The number that puts an element over or under others, or null if it has none that counts. */
+function levelOf(element: Element, view: Window, part: string | null = null): number | null {
+  const { position, zIndex } = view.getComputedStyle(element, part);
+  if (zIndex === "auto") return null;
+  let outer = part ? element : element.parentElement;
+  while (outer && view.getComputedStyle(outer).display === "contents") outer = outer.parentElement;
+  return position !== "static" || outer && /flex|grid/.test(view.getComputedStyle(outer).display) ? Number(zIndex) : null;
 }
 
-/** True if a rule puts the element below everything else around it, and so below the other one. */
-export function liesBelow(element: Element, other: Element, view: Window): boolean {
-  if (element.getRootNode() !== other.getRootNode()) return false;
-  let stack: Element | null = null;
-  for (let outer: Element | null = element; outer && !outer.contains(other); outer = outer.parentElement) {
-    // Turned in one space, they lie as near as they are moved.
-    if (outer.assignedSlot || outer.parentElement && view.getComputedStyle(outer.parentElement).transformStyle === "preserve-3d") return false;
-    if (isStack(outer, view)) stack = outer;
+const isDrawing = (element: Element): boolean => element.localName === "svg" && element.namespaceURI !== element.ownerDocument.documentElement.namespaceURI;
+
+/** Tells whether everything in it lies over or under the things beside it as one. Null if that is hard to tell. */
+function isStack(element: Element, view: Window): boolean | null {
+  const style = view.getComputedStyle(element);
+  // Shapes lie in their drawing, whatever they are set to.
+  if (style.display === "contents" || "ownerSVGElement" in element && element.ownerSVGElement) return false;
+  const values = style as unknown as Readonly<Record<string, string | undefined>>;
+  const isSet = (name: string) => !/^(?:none)?$/.test(values[name] ?? "");
+  const changed = element.getAnimations().flatMap(({ effect }) => (effect as KeyframeEffect).getKeyframes().flatMap((step) => Object.keys(step)));
+  if (levelOf(element, view) !== null || /fixed|sticky/.test(style.position) || Number(style.opacity) < 1 || style.mixBlendMode !== "normal" || style.isolation === "isolate" || LAYERS.some(isSet) || changed.some((name) => LAYER_CHANGES.test(name))) return true;
+  const willChange = style.willChange.split(", ").filter((name) => !/^(?:|auto|contents|scroll-position)$/.test(name));
+  if (TURNS.some(isSet) || changed.some((name) => TURN_CHANGES.test(name)) || /paint|layout|strict|content/.test(style.contain) || !/^(?:visible)?$/.test(style.contentVisibility)
+    || willChange.length > 0 && willChange.every((name) => /^(?:transform|translate|rotate|scale|opacity|filter)$/.test(name))) return BOX.test(style.display) || isDrawing(element) || null;
+  return willChange.length > 0 || !/^(?:normal)?$/.test(style.containerType) ? null : false;
+}
+
+/** Ordinary content lies over what has a number below zero, and under all else that has one or is moved from its place. */
+const ORDINARY = -0.5;
+
+interface Rank {
+  readonly level: number;
+  /** Nothing in it can lie higher or lower than the whole. */
+  readonly isOne: boolean;
+}
+
+/** How high an element lies among what is in the smallest box around both. Null if that is hard to tell. */
+function rankOf(element: Element | null, other: Element, view: Window): Rank | null {
+  let rank: Rank = { level: ORDINARY, isOne: false };
+  let hasStack = false;
+  for (let outer = element; outer && !outer.contains(other); outer = outer.parentElement) {
+    if (outer.assignedSlot) return null;
+    const isOne = isStack(outer, view);
+    if (isOne === null) return null;
+    const { position, display } = view.getComputedStyle(outer);
+    if (isOne) {
+      // Of several, only the outermost one counts here.
+      rank = { level: levelOf(outer, view) ?? 0, isOne: true };
+      hasStack = true;
+    } else if (!hasStack && (isDrawing(outer) || position !== "static" && display !== "contents")) rank = { level: position !== "static" && display !== "contents" ? 0 : rank.level, isOne: rank.isOne || isDrawing(outer) };
   }
-  if (!stack || !view.getComputedStyle(stack).zIndex.startsWith("-") || view.getComputedStyle(stack).position === "static") return false;
-  for (let outer: Element | null = other; outer && !outer.contains(element); outer = outer.parentElement) if (outer.assignedSlot || view.getComputedStyle(outer).zIndex.startsWith("-")) return false;
-  return true;
+  return rank;
+}
+
+/** True if the element, or its part such as `::before`, lies below the other one for sure. */
+export function liesBelow(element: Element, other: Element, view: Window, part: string | null = null): boolean {
+  if (element.getRootNode() !== other.getRootNode()) return false;
+  const ways = [element, other].map((start, index) => {
+    const way: Element[] = [];
+    for (let outer: Element | null = start; outer && !outer.contains(index === 0 ? other : element); outer = outer.parentElement) way.push(outer);
+    return way;
+  });
+  // Turned in one space, they lie as near as they are moved.
+  if ((part ? [element, ...ways[0]!] : ways[0]!).some((outer) => [outer, outer.parentElement].some((box) => box && view.getComputedStyle(box).transformStyle === "preserve-3d"))) return false;
+  const inner = rankOf(element, other, view);
+  const theirs = rankOf(other, element, view);
+  if (!inner || !theirs) return false;
+  // A part is never as low as ordinary content for sure. In a layer of its own element, it lies as high as that.
+  const mine = part && !inner.isOne ? { level: levelOf(element, view, part) ?? 0, isOne: true } : inner;
+  if (!mine.isOne || mine.level !== theirs.level) return mine.isOne && mine.level < theirs.level;
+  // In one row, what comes later lies higher.
+  if (mine.level === ORDINARY || ways.flat().some((outer) => view.getComputedStyle(outer).order !== "0")) return false;
+  if (element.contains(other)) return part === "::before" && view.getComputedStyle(element, part).order === "0";
+  return (element.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 }
 
 /** Size of the letters as they are drawn, after all changes of the size of the boxes around them. In pixels. */

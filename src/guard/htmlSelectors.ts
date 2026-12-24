@@ -3,7 +3,16 @@
 type StyleRule = CSSStyleRule & { readonly cssRules?: CSSRuleList };
 
 /** All rules, with those inside other rules. */
-export const inner = (rules: CSSRuleList): CSSRule[] => [...rules].flatMap((rule) => [rule, ...("cssRules" in rule ? inner(rule.cssRules as CSSRuleList) : [])]);
+export function inner(rules: CSSRuleList): CSSRule[] {
+  const found: CSSRule[] = [];
+  const open = [...rules].reverse();
+  while (open.length > 0) {
+    const rule = open.pop()!;
+    found.push(rule);
+    if ("cssRules" in rule) open.push(...[...rule.cssRules as CSSRuleList].reverse());
+  }
+  return found;
+}
 export const rulesOf = (doc: Document): CSSRule[] => [...doc.styleSheets].flatMap((sheet) => inner(sheet.cssRules));
 
 /** The rules of a page that is not open yet. */
@@ -17,13 +26,20 @@ export function parsedRules(source: Document): CSSRule[] {
 
 const isStyleRule = (rule: CSSRule): rule is StyleRule => "selectorText" in rule && "style" in rule;
 
+/** Rules in rules can stand for selectors of any length. Longer ones than this count as if they found everything. */
+const MAX_SELECTOR = 5000;
+
 /** Selectors as the browser understands them, without the way they were written. Those inside another rule stand for a part of it. */
 export function selectorsOf(rules: readonly CSSRule[]): string[] {
+  const known = new Map<CSSRule, string>();
   const whole = (rule: CSSRule): string => {
+    if (known.has(rule)) return known.get(rule)!;
     const own = String((rule as StyleRule).selectorText);
     let outer = rule.parentRule;
     while (outer && !isStyleRule(outer)) outer = outer.parentRule;
-    return outer ? own.replace(/&/g, `:is(${whole(outer)})`) : own;
+    const text = outer ? own.replace(/&/g, `:is(${whole(outer)})`) : own;
+    known.set(rule, text.length > MAX_SELECTOR ? "*" : text);
+    return known.get(rule)!;
   };
   return [...new Set(rules.filter(isStyleRule).map(whole))];
 }

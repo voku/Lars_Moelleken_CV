@@ -20,6 +20,8 @@ const TECHNICAL_ATTRIBUTE = /^(?:class|style|id|name|for|d|points|transform|srcs
 /** These hold one name, so a sentence in them has no purpose for the page. */
 const NAME_ATTRIBUTE = /^(?:id|name|for)$/i;
 const LINK_ATTRIBUTE = /^(?:href|xlink:href|action|src)$/i;
+/** A style sheet that is written into its address. */
+const SHEET = "link[rel~='stylesheet' i][href^='data:' i],link[href^='data:text/css' i]";
 /** Strings in a row belong together, as in `content: "one " "two"`. */
 const STRINGS = /(?:"[^"\\\n]*(?:\\.[^"\\\n]*)*"|'[^'\\\n]*(?:\\.[^'\\\n]*)*')(?:\s*(?:"[^"\\\n]*(?:\\.[^"\\\n]*)*"|'[^'\\\n]*(?:\\.[^'\\\n]*)*'))*/g;
 /** Names of elements in a row are a selector. */
@@ -33,7 +35,7 @@ const isUnusual = (text: string): boolean => wordCount(text) > 10 || speaksToMac
 /** So many signs without a space are no words. */
 const MIN_FILE = 1000;
 
-/** Leaves out what fonts and pictures consist of. */
+/** Leaves out what fonts and pictures consist of, except for an order in it. */
 function withoutFiles(text: string): string {
   const end = /[^\w+/=%]/g;
   let rest = "";
@@ -43,7 +45,8 @@ function withoutFiles(text: string): string {
     end.lastIndex = index + head.length;
     const last = end.exec(text)?.index ?? text.length;
     if (last - index < MIN_FILE) continue;
-    rest += text.slice(copied, index);
+    const words = [...text.slice(index + head.length, last).matchAll(/(?:[a-z\d]{1,20}(?:[+_/=-]|%20)+){3,}[a-z\d]{1,20}/gi)].map(([run]) => run.replace(/[+_/=-]+|%20/g, " ")).filter(speaksToMachine);
+    rest += [text.slice(copied, index), ...words].join(" ");
     copied = last;
   }
   return rest + text.slice(copied);
@@ -56,9 +59,11 @@ export function sideTexts(source: Document, notes: readonly string[], lost: read
     const clean = text?.replace(/\s+/g, " ").trim();
     if (clean && /[\p{L}\p{N}]{2}|[\u{E0020}-\u{E007E}]{3}/u.test(clean) || letterCount(clean ?? "") >= 3) found.push({ place, text: clean! });
   };
-  for (const text of [source.doctype?.publicId, source.doctype?.systemId]) if (text && !/^(?:-\/\/|https?:|about:)/i.test(text)) add("Document type", text);
+  const { publicId = "", systemId = "" } = source.doctype ?? {};
+  if (!/^(?:-\/\/[^/]*\/\/|$)/.test(publicId) || isUnusual(publicId)) add("Document type", publicId);
+  if (!/^(?:(?:https?:|about:)\S*|)$/i.test(systemId) || speaksToMachine(spaced(systemId))) add("Document type", systemId);
   for (const tag of lost) {
-    const text = tag.replace(/([^\s=]+)\s*=\s*("[^"]*"|'[^']*'|[^\s"']+)/g, (whole, name: string, value: string) => (TECHNICAL_ATTRIBUTE.test(name) && !speaksToMachine(value) ? "" : whole)).trim();
+    const text = withoutFiles(tag).replace(/(?<![^\s"'/])([^\s=]{1,60})\s*=\s*("[^"]*"|'[^']*'|[^\s"']+)/g, (whole, name: string, value: string) => (TECHNICAL_ATTRIBUTE.test(name) && !speaksToMachine(value) ? "" : whole)).trim();
     if (isUnusual(text) || /\s/.test(text) && wordCount(text) >= 4) add("Attribute", text);
   }
   const readNote = (note: string) => {
@@ -80,7 +85,7 @@ export function sideTexts(source: Document, notes: readonly string[], lost: read
     for (const script of all("script[type*='json' i]")) add("Data block", script.textContent);
     for (const element of all("noframes")) readNote(element.innerHTML);
     for (const element of all("noscript,canvas")) add("Only without JavaScript", new DOMParser().parseFromString(element.innerHTML, "text/html").body.textContent);
-    for (const whole of [...all("style").map(({ textContent }) => textContent), ...all("[style]").map((element) => element.getAttribute("style"))]) {
+    for (const whole of [...all("style").map(({ textContent }) => textContent), ...all("[style]").map((element) => element.getAttribute("style")), ...all(SHEET).map((link) => decodeData(link.getAttribute("href")!))]) {
       const style = withoutFiles(whole!);
       for (const [, note = ""] of style.matchAll(/\/\*([^]*?)\*\//g)) if (wordCount(note) >= 4 || speaksToMachine(note)) add("Style sheet", note);
       const bare = style.replace(/\/\*[^]*?\*\//g, " ");
@@ -133,6 +138,7 @@ export function sideTexts(source: Document, notes: readonly string[], lost: read
         else if (name === "content" && wordCount(value) >= 3) add("Attribute", value);
         else if (/^data:image\/svg/i.test(value)) add("Drawing", drawnText(value));
         else if (LINK_ATTRIBUTE.test(name)) {
+          if (name === "href" && element.matches(SHEET)) continue;
           const address = unescaped(withoutFiles(value));
           const text = address.replace(/^[^?#]*[?#]?/, "").replace(/[\s+_&=-]+/g, " ");
           const path = address.replace(/[?#][^]*$/, "").replace(/^\w+:(?:\/\/[^/]*)?/, "").replace(/[\s+_&=/.,-]+/g, " ");
@@ -149,7 +155,9 @@ export function sideTexts(source: Document, notes: readonly string[], lost: read
     for (const element of all("iframe[srcdoc]")) add("Embedded page", element.getAttribute("srcdoc"));
     for (const element of all("iframe[src^='data:' i],frame[src^='data:' i],object[data^='data:text' i],embed[src^='data:text' i]")) add("Embedded page", decodeData(element.getAttribute("src") ?? element.getAttribute("data")!));
     for (const element of all("template")) {
-      const { content } = element as HTMLTemplateElement;
+      const { content } = element as Partial<HTMLTemplateElement>;
+      // In a drawing, it is an element like any other.
+      if (!content) continue;
       add("Template", content.textContent);
       read(content);
     }

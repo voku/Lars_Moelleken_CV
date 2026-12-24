@@ -45,6 +45,12 @@ export const clean = (text: string): string =>
 /** Boxes in the page have sizes in steps of a 64th pixel. Written down they are rounded, and a word too wide by that breaks the line. */
 const exact = (value: string): string => value.replace(/-?[\d.]+(?=px)/g, (size) => String(Math.round(Number(size) * 64) / 64));
 
+/** Browsers round a height in pixels, but cut it off after a 64th pixel if it is given in parts of the font. The value of a part of an element does not tell which one it was. */
+function ratioOf({ lineHeight, fontSize }: CSSStyleDeclaration): string {
+  const percent = px(lineHeight) / px(fontSize) * 100;
+  return lineHeight.endsWith("px") && percent > 0 && Math.abs(percent - Math.round(percent)) < 0.001 ? String(Math.round(percent) / 100) : lineHeight;
+}
+
 /** An element has these from what is around it if no rule says something else. */
 const INHERITED = /^(?:color|font|letter|word|line|text-(?:transform|shadow|align|indent)|white-space|-webkit-text)/;
 
@@ -88,6 +94,7 @@ class Values {
   }
 
   #valueOf(name: string, style: CSSStyleDeclaration, element: Element | null): string {
+    if (name === "line-height" && !element) return ratioOf(style);
     if (!SIZES.has(name)) return style.getPropertyValue(name);
     if (element && "computedStyleMap" in element) return String(element.computedStyleMap().get(name) ?? "");
     return exact(style.getPropertyValue(name));
@@ -187,8 +194,8 @@ class Values {
   #differences(element: Element, part: Part): string {
     const [own, other] = [this.view.getComputedStyle(element), this.view.getComputedStyle(element, part)];
     return this.#names.flatMap((name) => {
-      const value = other.getPropertyValue(name);
-      const isUsual = value === own.getPropertyValue(name) || (LIKE_TEXT.test(name) ? value === other.color : !INHERITED.test(name) && value === this.#initial.get(name));
+      const value = name === "line-height" ? ratioOf(other) : other.getPropertyValue(name);
+      const isUsual = other.getPropertyValue(name) === own.getPropertyValue(name) || (LIKE_TEXT.test(name) ? value === other.color : !INHERITED.test(name) && value === this.#initial.get(name));
       return isUsual || value === "" || /^(?:display|width|height|(?:min|max)-(?:width|height)|unicode-bidi)$/.test(name) ? [] : [`${name}:${value};`];
     }).join("");
   }
@@ -338,6 +345,8 @@ export function copyPage(doc: Document, view: Window, texts: ReadonlySet<Text>, 
       if (![...element.childNodes].some(isFilled) && [...element.children].every((part) => !/\S/.test(part.textContent!) || !/^(?:inline|contents|ruby)/.test(view.getComputedStyle(part).display))) more += "font-size:0;";
       if (element === doc.body) more += `min-height:${element.getBoundingClientRect().height - frameOf(style, "height")}px;`;
     }
+    // The same goes for a piece of a line that has no text of its own.
+    if (isOld && isHtml && style.display === "inline" && ![...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && isFilled(node))) more += "line-height:0;";
     // Lines across the direction of the page end where the window ends, if nothing else holds them.
     const isAcross = isHtml && element.parentElement !== null && style.writingMode.slice(0, 4) !== view.getComputedStyle(element.parentElement).writingMode.slice(0, 4);
     if ((isAcross || isForeign || element.localName === "img") && /px$/.test(style.width)) more += `width:${exact(style.width)};height:${exact(style.height)};`;

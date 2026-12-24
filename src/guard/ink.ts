@@ -169,24 +169,42 @@ export function overlapShare(a: Box, b: Box): number {
   return smaller > 0 ? (width * height) / smaller : 0;
 }
 
+/** The part of a box that another one covers. */
+export function coveredShare(box: Box, other: Box): number {
+  const [width, height] = [Math.min(box.right, other.right) - Math.max(box.left, other.left), Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top)];
+  return width > 0 && height > 0 ? (width * height) / ((box.right - box.left) * (box.bottom - box.top)) : 0;
+}
+
 const isLarge = ({ left, top, right, bottom }: Box): boolean => !((right - left + CELL) * (bottom - top + CELL) <= MAX_CELLS * CELL ** 2);
 
 /** Finds boxes near a box without comparing each with all others. */
 export class BoxIndex<T> {
   readonly #cells = new Map<string, { box: Box; value: T }[]>();
   readonly #large: { box: Box; value: T }[] = [];
+  #isFull = false;
 
-  add(box: Box, value: T): void {
-    if (isLarge(box)) {
-      if (this.#large.length < MAX_PER_CELL) this.#large.push({ box, value });
-      return;
+  /** Something found no room, so `near` does not know everything. */
+  get isFull(): boolean {
+    return this.#isFull;
+  }
+
+  /** Says whether there was room for the box everywhere. */
+  add(box: Box, value: T): boolean {
+    let hasRoom = true;
+    const put = (cell: { box: Box; value: T }[]) => {
+      if (cell.length < MAX_PER_CELL) cell.push({ box, value });
+      else hasRoom = false;
+    };
+    if (isLarge(box)) put(this.#large);
+    else {
+      for (const key of this.#keys(box)) {
+        const cell = this.#cells.get(key) ?? [];
+        this.#cells.set(key, cell);
+        put(cell);
+      }
     }
-    for (const key of this.#keys(box)) {
-      const cell = this.#cells.get(key) ?? [];
-      if (cell.length >= MAX_PER_CELL) continue;
-      cell.push({ box, value });
-      this.#cells.set(key, cell);
-    }
+    this.#isFull ||= !hasRoom;
+    return hasRoom;
   }
 
   /** Entries that share some area with the box. An entry can come up more than once. */
@@ -211,7 +229,7 @@ export interface Piece {
 
 /**
  * Splits text pieces into rounds. No two pieces of a round overlap, so a change in a piece's box can only
- * come from that piece. Pieces that do not fit into `maxRounds` are left out: nothing readable is stacked that deep.
+ * come from that piece. Pieces that do not fit into `maxRounds` or the index are left out: nothing readable is stacked that deep.
  */
 export function planRounds(pieces: readonly Piece[], maxRounds: number): number[][] {
   const rounds: number[][] = [];
@@ -222,8 +240,9 @@ export function planRounds(pieces: readonly Piece[], maxRounds: number): number[
     let round = 0;
     while (taken.has(round)) round += 1;
     if (round >= maxRounds) continue;
+    // Without a note of its place, a later piece in the same place would get into the same round.
+    if (boxes.filter((box) => !placed.add(box, round)).length > 0) continue;
     (rounds[round] ??= []).push(id);
-    for (const box of boxes) placed.add(box, round);
   }
   return rounds;
 }

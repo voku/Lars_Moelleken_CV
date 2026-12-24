@@ -1,8 +1,9 @@
+import { Behind, isEmptyPane } from "./htmlBehind";
 import { heightOf, MAX_RIGHT, WINDOW } from "./htmlFrame";
 import { stopAnimations, type Restless } from "./htmlMotion";
 import { atLeast, extentOf, holdsFixed, isSolid, Page, partBox, PARTS, px, windowOf, type Words } from "./htmlPage";
 import { inner, rulesOf, selectorsOf } from "./htmlSelectors";
-import { isSlanted, liesBelow, sharesSpace, showsBack, spaceOf } from "./htmlSpace";
+import { isSlanted, sharesSpace, showsBack, spaceOf } from "./htmlSpace";
 import { overlapShare, type Box } from "./ink";
 import { parseColor } from "./visibility";
 
@@ -18,6 +19,8 @@ export const FORM_VALUES = "textarea,select,datalist";
 const FULL = 0.95;
 /** A page that moves by less than this does not really move. */
 const MIN_WAY = 40;
+/** Who opens a page waits this long for something to appear, in seconds. */
+const MAX_START = 5;
 /** This part of a line, above and below its middle, has to be free to read it. */
 const CORE = 0.3;
 
@@ -78,6 +81,8 @@ export function isTrapped(line: Box, covers: readonly Box[], from: number, to: n
 }
 
 export function settle(doc: Document, view: Window): Settled {
+  // From here on, everything is at its goal at once. A slow change could keep a text out of sight for hours.
+  const hasSlowStart = rulesOf(doc).some((rule) => rule.constructor.name === "CSSStartingStyleRule" && startsSlowly(rule as CSSGroupingRule, doc, view));
   const page = new Page(doc, view);
   const { isShutDown, isShutRight } = windowOf(doc, view);
   const { moving, restless } = stopAnimations(page);
@@ -107,9 +112,7 @@ export function settle(doc: Document, view: Window): Settled {
   ];
   return {
     lost, bars, backs, restless,
-    isUnsure: isUnsure || hasHighSticker || hasDoubtfulBox
-      // Here everything is at its goal at once. A slow change could keep a text out of sight for hours.
-      || rulesOf(doc).some((rule) => rule.constructor.name === "CSSStartingStyleRule" && startsHere(rule as CSSGroupingRule, doc)),
+    isUnsure: isUnsure || hasHighSticker || hasDoubtfulBox || hasSlowStart,
     isAside: (element, line) => wide.some(({ box, left, right }) => (line.left >= right - 1 || line.right <= left + 1) && box.contains(element)),
     // Pages in Hebrew or Arabic go on to the left.
     reach: isShutRight ? { left: 0, right: MAX_RIGHT, end: 0 } : { left: Math.max(back, WINDOW.width - MAX_RIGHT), right: back < 0 ? WINDOW.width : MAX_RIGHT, end: WINDOW.width + on },
@@ -120,14 +123,24 @@ export function settle(doc: Document, view: Window): Settled {
   };
 }
 
-/** True if a rule for the first moment is meant for something that is on the page now. That of a closed menu is not. */
-function startsHere(rule: CSSGroupingRule, doc: Document): boolean {
+/** True if something on the page could take its time to get from the look of the first moment to that of the others. A closed menu is not on the page. */
+function startsSlowly(rule: CSSGroupingRule, doc: Document, view: Window): boolean {
   let outer = rule.parentRule;
-  while (outer && !("selectorText" in outer)) outer = outer.parentRule;
+  while (outer && !("selectorText" in outer)) {
+    // Its selectors mean something else than elsewhere.
+    if (outer.constructor.name === "CSSScopeRule") return true;
+    outer = outer.parentRule;
+  }
   const selectors = selectorsOf([...outer ? [outer] : [], ...inner(rule.cssRules)]);
+  const most = (times: string) => Math.max(...times.split(",").map((time) => px(time)));
   return selectors.length === 0 || selectors.some((selector) => {
+    if (/&|:scope/.test(selector)) return true;
+    const [part = null] = /::[\w-]+(?:\([^)]*\))?/.exec(selector) ?? [];
     try {
-      return doc.querySelector(selector.replace(/::[\w-]+(?:\([^)]*\))?/g, "")) !== null;
+      return [...doc.querySelectorAll(selector.replace(/::[\w-]+(?:\([^)]*\))?/g, ""))].some((element) => {
+        const { transitionDuration, transitionDelay } = view.getComputedStyle(element, part);
+        return most(transitionDuration) + most(transitionDelay) > MAX_START;
+      });
     } catch {
       return true;
     }
@@ -381,6 +394,7 @@ function openBoxes(page: Page, pinned: readonly Element[]): Opened {
 function holdBars(page: Page, pinned: readonly HTMLElement[], height: number): { readonly bars: Bar[]; readonly isUnsure: boolean } {
   let isUnsure = false;
   const parts: Box[] = [];
+  const behind = new Behind(page.view, []);
   for (const element of page.elements) {
     for (const part of PARTS) {
       const style = page.style(element, part);
@@ -390,7 +404,7 @@ function holdBars(page: Page, pinned: readonly HTMLElement[], height: number): {
       for (let outer: Element | null = element; outer && !isHeld; outer = outer.parentElement) isHeld = holdsFixed(outer, page.view);
       if (isHeld || !box) continue;
       if (isFull({ top: px(style.top), bottom: px(style.top) + px(style.height) })) page.pin(element, { bottom: "auto", "min-height": `${height}px`, "max-height": "none" }, part);
-      else if (isSolid(style) && !(style.zIndex.startsWith("-") && page.texts.every((text) => isAbove(page, text, Number(style.zIndex))))) parts.push(box);
+      else if (isSolid(style) && !(style.zIndex.startsWith("-") && page.texts.every((text) => behind.isHarmless(element, text.parentElement!, part)))) parts.push(box);
     }
   }
   const bars: Bar[] = [];
@@ -402,19 +416,15 @@ function holdBars(page: Page, pinned: readonly HTMLElement[], height: number): {
       continue;
     }
     const layers = [element, ...element.querySelectorAll<HTMLElement>("*")].filter((part) => isFull(part.getBoundingClientRect()));
-    const hasText = /\S/.test(element.textContent!);
-    if (hasText && layers.length > 0 && layers.every((layer) => isEmptyPane(page, layer))) {
-      // Nothing but its smaller parts can cover the page.
-      for (const layer of layers) {
-        for (const part of layer.children as HTMLCollectionOf<HTMLElement>) {
-          const room = layers.includes(part) ? null : extentOf(page, part);
-          if (room) bars.push({ element: part, box: room });
-        }
+    if (layers.length === 0 || /\S/.test(element.textContent!)) {
+      const smaller = smallerParts(page, element);
+      if (smaller) bars.push(...smaller);
+      else {
+        const letters = page.texts.filter((text) => element.contains(text)).flatMap((text) => page.linesOf(text));
+        // The picture shows it only behind the first window.
+        isUnsure ||= layers.length === 0 || page.texts.some((text) => !element.contains(text) && page.linesOf(text).some((line) => line.top >= WINDOW.height && line.left < box.right && line.right > box.left
+          && (!behind.isHarmless(element, text.parentElement!) || isTrapped(line, letters, ...wayOf(line, height)))));
       }
-      continue;
-    }
-    if (hasText || layers.length === 0) {
-      isUnsure ||= layers.length === 0 || page.texts.some((text) => !element.contains(text) && !liesBelow(element, text.parentElement!, page.view) && page.linesOf(text).some((line) => line.top >= WINDOW.height && line.left < box.right && line.right > box.left));
       continue;
     }
     page.pin(element, { top: page.style(element).top, bottom: "auto" });
@@ -426,18 +436,18 @@ function holdBars(page: Page, pinned: readonly HTMLElement[], height: number): {
   return { bars, isUnsure };
 }
 
-/** True if nothing puts the text as low as this. */
-function isAbove(page: Page, text: Text, zIndex: number): boolean {
-  for (let outer = text.parentElement; outer; outer = outer.parentElement) if (Number(page.style(outer).zIndex) <= zIndex) return false;
-  return true;
-}
-
-/** True if a box shows nothing of its own, and nothing else than what is behind it. */
-function isEmptyPane(page: Page, element: Element): boolean {
-  const { backgroundColor, backgroundImage, borderImageSource, boxShadow, outlineStyle, backdropFilter, mixBlendMode, display, borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth } = page.style(element);
-  return parseColor(backgroundColor)[3] === 0 && [backgroundImage, borderImageSource, boxShadow, outlineStyle, backdropFilter].every((value) => !value || value === "none") && mixBlendMode === "normal"
-    && [borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth].every((width) => px(width) === 0) && !display.includes("list-item") && /^(?:div|section|aside|nav|header|footer|main|article|span|ul|ol)$/.test(element.localName) && !element.shadowRoot
-    && PARTS.every((part) => /^(?:none|normal)$/.test(page.style(element, part).content)) && ![...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && /\S/.test(node.nodeValue!));
+/** The parts of a box that can cover something, if the box itself is empty and so is everything in it that fills the window. */
+function smallerParts(page: Page, element: HTMLElement): Bar[] | null {
+  if (!isEmptyPane(page, element)) return null;
+  const found: Bar[] = [];
+  for (const part of element.children as HTMLCollectionOf<HTMLElement>) {
+    const box = extentOf(page, part);
+    if (!box) continue;
+    const smaller = isFull(box) ? smallerParts(page, part) : [{ element: part, box }];
+    if (!smaller) return null;
+    found.push(...smaller);
+  }
+  return found;
 }
 
 /** How far the page is moved up while a line is in the window, at least and at most. */

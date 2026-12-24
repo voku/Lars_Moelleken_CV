@@ -6,6 +6,12 @@ import { findIn, parsedRules, selectorsOf, watch } from "./htmlSelectors";
 const MAX_WORDS = 10_000;
 const MAX_ELEMENTS = 20_000;
 
+/** An attribute with a space in it, as it is written in the file. */
+interface Said {
+  readonly name: string;
+  readonly text: string;
+}
+
 /** What stands in one of these is mere text up to its end. */
 const RAW = /^(?:script|style|textarea|title|iframe|xmp|noembed|noframes|noscript)$/i;
 const FILLER = "<meta>";
@@ -26,9 +32,10 @@ export interface Source {
  * In a normal tab, where scripts are allowed, the inside of a `<noscript>` is text without any meaning. The parser
  * here takes it for a part of the page. Some of it could even break out of its place, so it is taken out before.
  */
-function takeOut(html: string): { readonly rest: string; readonly notes: string[]; readonly lost: string[] } {
+function takeOut(html: string): { readonly rest: string; readonly notes: string[]; readonly lost: string[]; readonly said: Said[] } {
   const notes: string[] = [];
   const lost: string[] = [];
+  const said: Said[] = [];
   const next = (sign: RegExp, from: number) => {
     sign.lastIndex = from;
     return sign.exec(html);
@@ -44,6 +51,8 @@ function takeOut(html: string): { readonly rest: string; readonly notes: string[
     }
     const tag = next(/<(\/?)([a-z][^\s/>]*)/iy, place);
     if (!tag) {
+      const [, words = ""] = next(/<!doctype\s+(?:html\b)?([^>]*)/iy, place) ?? [];
+      lost.push(words.replace(/\b(?:public|system)\b|"[^"]*"|'[^']*'/gi, " ").trim());
       place = /[!?/]/.test(html[place + 1] ?? "") ? Math.max(place + 1, html.indexOf(">", place)) : place + 1;
       continue;
     }
@@ -60,6 +69,7 @@ function takeOut(html: string): { readonly rest: string; readonly notes: string[
       isOpen = !/^[\s/]*>$/.test(part[0]);
       const key = /^[\s/]*([^\s/>][^\s/>=]*)/.exec(part[0])?.[1]!.toLowerCase() ?? "";
       if (isOpen && (slash || known.has(key))) extra.push(part[0].trim());
+      else if (/\s/.test(part[0].trim())) said.push({ name: key, text: part[0].replace(/^[^=]*=\s*(["']?)([^]*)\1$/, "$2") });
       known.add(key);
     }
     lost.push(extra.join(" "));
@@ -78,7 +88,17 @@ function takeOut(html: string): { readonly rest: string; readonly notes: string[
     }
     place = end;
   }
-  return { rest: rest + html.slice(copied), notes, lost };
+  return { rest: rest + html.slice(copied), notes, lost, said };
+}
+
+const plain = (text: string): string => text.replace(/[\s\0\ufffd]+/g, " ").trim();
+
+/** The parser ignores some tags as a whole, such as a cell outside of a table. Finds the attributes that are gone with them. */
+function dropped(said: readonly Said[], doc: Document): string[] {
+  const kept = new Set(rootsOf(doc).flatMap((root) => findIn(root, "*")).flatMap((element) => [...element.attributes].map(({ value }) => plain(value))));
+  const isGone = (text: string) => !kept.has(plain(text));
+  const read = (text: string) => (text.includes("&") ? new DOMParser().parseFromString(`<i title="${text.replace(/"/g, "&quot;")}">`, "text/html").querySelector("i")!.title : text);
+  return said.filter(({ text }) => isGone(text)).map(({ name, text }) => ({ name, text: read(text) })).filter(({ text }) => isGone(text)).map(({ name, text }) => `${name}="${text.replace(/"/g, "'")}"`);
 }
 
 /** The page and the inside of all its templates. A template can turn into a part of the page. */
@@ -113,6 +133,8 @@ function smooth(doc: Document): boolean {
   for (const section of sections) section.parentNode!.replaceChild(doc.createTextNode(section.nodeValue!), section);
   doc.normalize();
   const { documentElement: root, body } = doc;
+  // Rules can count the elements.
+  const isAskedFor = !doc.head && selectorsOf(parsedRules(doc)).some((selector) => /-child|:only|:empty|:has\(|[+~]/.test(selector));
   if (!doc.head) root.prepend(doc.createElement("head"));
   // What stands beside the body shows as well.
   const nodes = [...root.childNodes].filter((node) => node !== body && node !== doc.head && (node.nodeType === Node.ELEMENT_NODE || node.nodeType === Node.TEXT_NODE && /\S/.test(node.nodeValue!)));
@@ -120,7 +142,7 @@ function smooth(doc: Document): boolean {
   body.append(...nodes.filter((node) => !before.includes(node)));
   body.prepend(...before);
   // Style sheets can stand before the page, too. They are not read here.
-  return nodes.length > 0 || [...doc.childNodes].some(({ nodeName }) => nodeName === "xml-stylesheet");
+  return isAskedFor || nodes.length > 0 || [...doc.childNodes].some(({ nodeName }) => nodeName === "xml-stylesheet");
 }
 
 /** Browsers read files that are named as XHTML by the strict rules of XML. */
@@ -130,12 +152,12 @@ export function readSource(html: string, isXml: boolean): Source {
     const isAskedFor = rename(doc);
     if (!doc.querySelector("parsererror") && doc.documentElement.localName === "html" && doc.body) return { doc, notes: [], lost: [], isUnsure: smooth(doc) || isAskedFor };
   }
-  const { rest, notes, lost } = takeOut(html);
+  const { rest, notes, lost, said } = takeOut(html);
   const doc = new DOMParser().parseFromString(rest, "text/html");
   const isAskedFor = rename(doc);
   const found = rootsOf(doc).flatMap((root) => findIn(root, "noscript"));
   // With an error in it, a browser shows a strict file up to there at most.
-  return { doc, notes, lost, isUnsure: isXml || isAskedFor || found.length !== notes.length || found.some(({ innerHTML }, index) => innerHTML !== (notes[index] === "" ? "" : FILLER)) };
+  return { doc, notes, lost: [...lost, ...dropped(said, doc)], isUnsure: isXml || isAskedFor || found.length !== notes.length || found.some(({ innerHTML }, index) => innerHTML !== (notes[index] === "" ? "" : FILLER)) };
 }
 
 /** This check takes out the rules of a page for what may be loaded. True if they would block a part of the file itself. */

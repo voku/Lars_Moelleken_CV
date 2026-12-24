@@ -9,6 +9,8 @@ import { parseColor } from "./visibility";
 const PATIENCE = 29_870;
 /** An animation is looked at in at least this many moments, and at least once between two of its steps. */
 const MOMENTS = 12;
+/** With fewer elements in it than this, something is measured in each moment. */
+const SMALL = 60;
 /** Texts can take turns. With less time than this in each round, in milliseconds, nobody can read one. */
 const MIN_TIME = 1000;
 /** The same for texts that follow the scrolling, as a part of the way. */
@@ -37,8 +39,13 @@ interface Turn {
 
 export interface Restless {
   readonly box: Box;
-  /** What it does to its own text is known. Null if not. */
-  readonly element: Element | null;
+  readonly element: Element;
+  /** Set if only a part of the element such as `::before` moves. What this does to the text of the element is not known. */
+  readonly part: string | null;
+  /** The animation it belongs to. */
+  readonly source: object;
+  /** It is there in the picture. */
+  readonly isAtRest: boolean;
   /** Part of the time in which it is there. */
   readonly share: number;
   /** It moves, but keeps its colours. */
@@ -171,6 +178,7 @@ function cutBy(page: Page, place: Box, target: Element, part: string | null): Bo
   let { position } = page.style(target, part);
   for (let outer = part ? target : target.parentElement; outer && outer !== page.doc.body && outer !== page.doc.documentElement; outer = outer.parentElement) {
     const style = page.style(outer);
+    if (style.display === "contents") continue;
     // Taken out of the page, it can stand outside of boxes that are not the measure for its place.
     if ((position === "fixed" || position === "absolute" && style.position === "static") && !holdsFixed(outer, page.view)) continue;
     ({ position } = style);
@@ -191,7 +199,7 @@ export function stopAnimations(page: Page): Motions {
     if (drawing.ownerSVGElement || !drawing.querySelector("animate,animateTransform,animateMotion,set")) continue;
     drawing.pauseAnimations();
     drawing.setCurrentTime(PATIENCE / 1000);
-    restless.push({ box: drawing.getBoundingClientRect(), element: null, share: 1, isSteady: false });
+    restless.push({ box: drawing.getBoundingClientRect(), element: drawing, part: null, source: drawing, share: 1, isSteady: false, isAtRest: true });
   }
   const motions = page.doc.getAnimations().flatMap((animation) => {
     const motion = stop(page, animation);
@@ -201,41 +209,53 @@ export function stopAnimations(page: Page): Motions {
     const { target, part, names, show, room, from, to } = motion;
     const own = target.getBoundingClientRect();
     const whole = part ? null : extentOf(page, target);
+    // Measuring takes its time. Something large keeps the edges that it has at rest.
+    const isMeasured = own.width === 0 || own.height === 0 || target.getElementsByTagName("*").length < SMALL;
     const mayReach = !names.every((name) => EDGES.test(name));
     let last: Box | null = null;
     /** Passes on a place, and all between it and the one before if it follows the scrolling. */
-    const pass = (whole: Box | null, element: Element | null, share: number) => {
+    const pass = (whole: Box | null, share: number, isAtRest = false) => {
       const box = whole && cutBy(page, whole, target, part);
       // On a long way, a text can be in the window for a small part of it, and be covered just then.
-      if (box) restless.push({ box: room !== null && last ? around([box, last])! : box, element, share: room === null ? share : 1, isSteady: names.every((name) => ONLY_PLACED.test(name)) });
+      if (box) restless.push({ box: room !== null && last ? around([box, last])! : box, element: target, part, source: motion, share: room === null || isAtRest ? share : 1, isSteady: names.every((name) => ONLY_PLACED.test(name)), isAtRest });
       last = box;
     };
     const looks = new Map<string, number>();
     let [seen, all] = [0, 0];
     let final = to;
     const moments = momentsOf(motion);
-    for (const { moment, share } of moments) {
-      show(moment);
+    const look = (share: number, isAtRest = false) => {
       if (part) {
-        if (isSolid(page.style(target, part))) pass(partBox(page.view, target, part), null, share);
-        continue;
+        if (isSolid(page.style(target, part))) pass(partBox(page.view, target, part), share, isAtRest);
+        return;
+      }
+      const edge = edgeOf(page.style(target));
+      if (!mayReach && edge <= 20) return;
+      if (isMeasured || !whole) {
+        pass(extentOf(page, target), share, isAtRest);
+        return;
       }
       const box = target.getBoundingClientRect();
-      const edge = edgeOf(page.style(target));
-      if (whole && (mayReach ? box.right > box.left || edge > 0 : edge > 20)) {
-        const [left, top, right, bottom] = [own.left - whole.left, own.top - whole.top, whole.right - own.right, whole.bottom - own.bottom].map((more) => Math.max(edge, more)) as [number, number, number, number];
-        pass({ left: box.left - left, top: box.top - top, right: box.right + right, bottom: box.bottom + bottom }, target, share);
-      }
+      const [left, top, right, bottom] = [own.left - whole.left, own.top - whole.top, whole.right - own.right, whole.bottom - own.bottom].map((more) => Math.max(edge, more)) as [number, number, number, number];
+      pass({ left: box.left - left, top: box.top - top, right: box.right + right, bottom: box.bottom + bottom }, share, isAtRest);
+    };
+    for (const { moment, share } of moments) {
+      show(moment);
+      look(share);
+      if (part) continue;
+      const box = target.getBoundingClientRect();
       // Where it follows the window, only the moments count in which its place is in the window.
       const place = (room ?? 0) * moment / 100;
       if (room !== null && (box.bottom <= place || box.top >= place + WINDOW.height)) continue;
       all += share;
       if (isThere(page, target)) seen += share;
-      const look = lookOf(page, target, names);
-      looks.set(look, (looks.get(look) ?? 0) + share);
+      const now = lookOf(page, target, names);
+      looks.set(now, (looks.get(now) ?? 0) + share);
       if (room !== null) final = moment === moments.at(-1)!.moment ? to : moment;
     }
     show(final);
+    last = null;
+    look(0, true);
     if (part) continue;
     looks.delete(lookOf(page, target, names));
     const other = moving.get(target);

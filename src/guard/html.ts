@@ -1,3 +1,4 @@
+import { Behind } from "./htmlBehind";
 import { boxesIn, cutWords, heightOf, partsOf, WINDOW, withFrame } from "./htmlFrame";
 import { isMoving } from "./htmlMedia";
 import { atMiddle, partBox, PARTS, px } from "./htmlPage";
@@ -6,11 +7,12 @@ import { hasWildParts, rulesOf, selectorsOf, showVisited, watch } from "./htmlSe
 import { FORM_VALUES, isTrapped, settle, wayOf, type Settled } from "./htmlSettle";
 import { NOT_DRAWN, REPLACED, sideTexts } from "./htmlSide";
 import { disarm, readSource, shorten } from "./htmlSource";
-import { drawnSize, liesBelow } from "./htmlSpace";
-import { BoxIndex, overlapShare, type Box } from "./ink";
+import type { Restless } from "./htmlMotion";
+import { drawnSize } from "./htmlSpace";
+import { BoxIndex, coveredShare, overlapShare, type Box } from "./ink";
 import { letterCount, shownIn } from "./text";
 import type { HiddenReason, HiddenText, Inspection, LimitId, SideText } from "./types";
-import { BLOCK_DISPLAY, contrastRatio, hiddenReason, NON_CONTENT, parseColor } from "./visibility";
+import { BLOCK_DISPLAY, hiddenReason, NON_CONTENT, parseColor } from "./visibility";
 
 /** Nobody scrolls on after this many empty windows. */
 const MAX_EMPTY = 3 * WINDOW.height;
@@ -24,6 +26,8 @@ const MIN_ROOM = 0.12;
 const MAX_BLUR = 0.12;
 /** Nobody misses a text that something covers for a smaller part of the time than this. */
 const MAX_ABSENCE = 0.3;
+/** Something over this part of a word covers it. Smaller things count for less. */
+const COVER = 0.5;
 /** If this part of the words lies far to the right, the page is made to be scrolled sideways. */
 const SIDEWAYS = 0.25;
 const EXTERNAL = /url\((?!["']?(?:data:|#))|image-set\(\s*["'](?!data:)/i;
@@ -37,7 +41,8 @@ const openQuietly = (source: Document, sheets: readonly string[]): Promise<Rende
   // Parts with an inner page of their own. Only the parser would set them up.
   for (const template of doc.querySelectorAll<HTMLTemplateElement>("template[shadowrootmode]")) {
     try {
-      template.parentElement!.attachShadow({ mode: "open" }).append(template.content);
+      // In a drawing, it is no real one.
+      if ("content" in template) template.parentElement!.attachShadow({ mode: "open" }).append(template.content);
     } catch {
       // Not every element can have one, and none can have two.
     }
@@ -137,14 +142,17 @@ interface Unknown {
   readonly element: Element | null;
   /** Part of the time in which it is there. */
   readonly share: number;
-  /** It is a part of the page that moves and keeps its colours. */
-  readonly isSteady: boolean;
+  /** Set if it is a part of the page that moves. */
+  readonly motion: Restless | null;
 }
 
-/** Sizes that a picture brings along. */
+/** True unless the page alone says how large a picture is. It could bring along any size. */
 function isUnsized(element: Element): boolean {
   const sizes = element.computedStyleMap();
-  return ["width", "height"].some((name) => String(sizes.get(name)) === "auto");
+  const isLength = (name: string) => /^[\d.]+(?:px|%)$/.test(String(sizes.get(name)));
+  const { objectFit, overflowX, overflowY } = getComputedStyle(element);
+  return !["width", "height"].every(isLength) || !["min-width", "min-height"].every((name) => String(sizes.get(name)) === "auto" || isLength(name))
+    || !/^(?:fill|contain|scale-down)$/.test(objectFit) && [overflowX, overflowY].includes("visible");
 }
 
 /**
@@ -162,8 +170,9 @@ function unknownBoxes(doc: Document, view: Window, { restless }: Settled): BoxIn
       // It moves against the page, except for the one behind everything.
       || element !== owner && backgroundImage !== "none" && backgroundAttachment.includes("fixed");
   };
-  for (const { box, element, share, isSteady } of restless) boxes.add(box, { element, share, isSteady });
-  const add = (box: Box, element: Element | null) => boxes.add(box, { element, share: 1, isSteady: false });
+  // What happens in a drawing or to a part of an element can concern its own text, too.
+  for (const motion of restless) boxes.add(motion.box, { element: motion.part || motion.source === motion.element ? null : motion.element, share: motion.share, motion });
+  const add = (box: Box, element: Element | null) => boxes.add(box, { element, share: 1, motion: null });
   if (owner && isUnknownStyle(owner, null)) add({ left: 0, top: 0, right: 2 * WINDOW.width, bottom: heightOf(doc) }, null);
   for (const element of doc.body.querySelectorAll("*")) {
     const url = element.localName === "img" ? (element as HTMLImageElement).currentSrc || element.getAttribute("src") : element.matches("input[type='image' i]") ? element.getAttribute("src")
@@ -182,7 +191,8 @@ function unknownBoxes(doc: Document, view: Window, { restless }: Settled): BoxIn
     for (const { left, top, right, bottom, width, height } of places) {
       // A picture has no size until it is loaded. Laid over the page, it could cover anything. One in the background never makes a box larger.
       const { position, content, borderImageSource, borderImageOutset } = view.getComputedStyle(element);
-      const isOpen = Math.min(width, height) < 24 && /absolute|fixed/.test(position) && (hasPicture || (isPicture || EXTERNAL.test(content)) && isUnsized(element))
+      const isLoose = /absolute|fixed/.test(position) || element.localName === "image" && view.getComputedStyle(element.closest("svg")!).overflow !== "hidden";
+      const isOpen = Math.min(width, height) < 24 && isLoose && (hasPicture || (isPicture || EXTERNAL.test(content)) && isUnsized(element))
         // This one can be drawn far around its box.
         || EXTERNAL.test(borderImageSource) && /[1-9]/.test(borderImageOutset);
       add(isOpen ? { left, top, right: left + WINDOW.width, bottom: top + WINDOW.height } : { left, top, right, bottom }, isUnknown ? null : element);
@@ -342,17 +352,15 @@ async function readPage(doc: Document, view: Window): Promise<Rendered> {
     }
     gap = "";
   };
-  const behind = new Map<Element, Map<Element, boolean>>();
-  const isBehind = ({ element: mover, isSteady }: Unknown, element: Element) => {
-    if (!mover || !isSteady) return false;
-    const known = behind.get(mover) ?? new Map<Element, boolean>();
-    behind.set(mover, known);
-    if (!known.has(element)) known.set(element, isHarmless(mover, element, view));
-    return known.get(element)!;
-  };
+  const behind = new Behind(view, settled.restless.map(({ element }) => element));
+  const isBehind = ({ element: mover, part, isSteady }: Restless, element: Element) => isSteady && (part !== null || behind.isSilent(mover)) && behind.isHarmless(mover, element, part);
   const liesOnUnknown = (word: Word, element: Element) => word.boxes.some((box) => {
-    const found = new Set([...unknown.near(box)].filter((entry) => !entry.value.element?.contains(element) && overlapShare(entry.box, box) >= 0.5 && !isBehind(entry.value, element)).map(({ value }) => value));
-    return [...found].reduce((sum, { share }) => sum + share, 0) >= MAX_ABSENCE;
+    const found = new Map([...unknown.near(box)].filter(({ value }) => !value.element?.contains(element)).map(({ value, box: place }) => [value, Math.min(1, coveredShare(box, place) / COVER)]));
+    const sum = [...found].reduce((all, [{ share, motion }, part]) => (motion && isBehind(motion, element) ? all : all + share * part), 0);
+    if (sum >= MAX_ABSENCE) return true;
+    // The word can be readable in the picture only because something is behind it just then.
+    return [...found].some(([{ motion }, part]) => motion?.isAtRest && part === 1 && !behind.standsAlone(element)
+      && [...found].reduce((all, [other]) => all + (other.motion?.source === motion.source ? other.share : 0), 0) < 1 - MAX_ABSENCE);
   });
   for (const token of tokens) {
     if (typeof token === "string") {
@@ -391,34 +399,12 @@ async function readPage(doc: Document, view: Window): Promise<Rendered> {
     const rest = token.node.data.slice(end);
     if (/\s/.test(rest)) gap = gap === "\n" || isPre && rest.includes("\n") ? "\n" : " ";
   }
+  if (unknown.isFull || shown.isFull) limits.add("effects");
   const { CSSImportRule, CSSFontFaceRule } = view as unknown as typeof globalThis;
   if (rulesOf(doc).some((rule) => rule instanceof CSSImportRule || rule instanceof CSSFontFaceRule && isLoadedFont(rule))) limits.add("external_styles");
   const text = lines.map((line) => line.text.trim()).filter(Boolean).join("\n");
   if (letterCount(text) < 50 && doc.body.querySelector("img,svg,canvas,object,embed,video,iframe,frame")) limits.add("pictures");
   return { text, hidden, generated: [...generated], limits: [...limits] };
-}
-
-/** Things that can show something else than the colour of a box. */
-const DRAWN = "img,svg,canvas,video,iframe,object,embed,input,textarea,select,button,progress,meter,hr,math";
-/** Contrast that is enough for small letters by the usual rules. */
-const GOOD_CONTRAST = 4.5;
-
-/** True if something moves behind the text, and none of its colours comes near that of the text. */
-function isHarmless(mover: Element, text: Element, view: Window): boolean {
-  const ink = parseColor(view.getComputedStyle(text).webkitTextFillColor);
-  if (ink[3] < 0.9 || !liesBelow(mover, text, view) || /\S/.test(mover.textContent!)) return false;
-  for (let outer: Element | null = text; outer; outer = outer.parentElement) if (view.getComputedStyle(outer).mixBlendMode !== "normal") return false;
-  const light = contrastRatio(ink, [0, 0, 0, 1]);
-  return [mover, ...mover.querySelectorAll("*")].every((element) => {
-    const style = view.getComputedStyle(element);
-    const { backgroundColor, backgroundImage, boxShadow, mixBlendMode, backgroundBlendMode, filter, backdropFilter } = style;
-    if (element.matches(DRAWN) || element.shadowRoot || backgroundImage.includes("url(") || mixBlendMode !== "normal" || !/^(?:normal(?:, )?)*$/.test(backgroundBlendMode) || !/^(?:none|blur\([^)]*\))?$/.test(filter) || !/^(?:none)?$/.test(backdropFilter)
-      || PARTS.some((part) => !/^(?:none|normal)$/.test(view.getComputedStyle(element, part).content))) return false;
-    const edges = ["border-top", "border-right", "border-bottom", "border-left", "outline"].filter((edge) => px(style.getPropertyValue(`${edge}-width`)) > 0 && style.getPropertyValue(`${edge}-style`) !== "none");
-    const colors = [backgroundColor, ...edges.map((edge) => style.getPropertyValue(`${edge}-color`)), ...`${backgroundImage} ${boxShadow}`.match(/(?:rgb|color|ok|la|lc|h)[\w-]*\([^()]*\)/g) ?? []].map(parseColor).filter(([, , , alpha]) => alpha > 0);
-    // Half transparent, it also shows colours between its own and that of the page. All of them have to be on one side of the text.
-    return colors.every(([r, g, b]) => contrastRatio(ink, [r, g, b, 1]) >= GOOD_CONTRAST && (contrastRatio([r, g, b, 1], [0, 0, 0, 1]) > light) === light < 4);
-  });
 }
 
 const isAsHigh = (one: Box, other: Box): boolean => Math.min(one.bottom - one.top, other.bottom - other.top) > 0.6 * Math.max(one.bottom - one.top, other.bottom - other.top);

@@ -768,14 +768,14 @@ function strayRepeats(letters: readonly Letter[], firsts: ReadonlyMap<Letter, Le
  * Letters of one text command are taken away together, so that does not show what they do to each other. Different letters
  * in one place form a blot. Signs such as blocks can cover a letter, or only strike it through. Accents belong on a letter.
  */
-function crowdedIn(own: readonly Letter[]): { readonly stacked: ReadonlySet<Letter>; readonly covered: ReadonlySet<Letter> } {
+function crowdedIn(own: readonly Letter[]): { readonly stacked: ReadonlySet<Letter>; readonly covered: ReadonlySet<Letter>; readonly isUnclear: boolean } {
   const placed = own.filter((letter) => letter.placed);
   const index = new BoxIndex<Letter>();
   for (const letter of placed) index.add(letter.placed!.box, letter);
   const isWritten = ({ text }: Letter) => /^[\p{L}\p{N}]/u.test(text);
   const crowded = (minimum: number, isOther: (other: Letter) => boolean) => new Set(placed.filter((letter) => isWritten(letter)
     && [...index.near(letter.placed!.box)].some(({ box, value }) => value.text !== letter.text && isOther(value) && overlapShare(box, letter.placed!.box) >= minimum)));
-  return { stacked: crowded(TWIN_OVERLAP, isWritten), covered: crowded(COVER, () => true) };
+  return { stacked: crowded(TWIN_OVERLAP, isWritten), covered: crowded(COVER, () => true), isUnclear: index.isFull };
 }
 
 /** Text inside a pattern that fills an area. It belongs to a colour, not to the page, and still some programs read it. */
@@ -890,6 +890,7 @@ async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: Rep
   const covered: Letter[] = [];
   for (const own of written.values()) {
     const crowded = crowdedIn(own);
+    if (crowded.isUnclear) limits.add("effects");
     covered.push(...crowded.covered);
     own.forEach((letter) => {
       if (isBlank(letter)) return;

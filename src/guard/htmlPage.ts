@@ -33,9 +33,10 @@ export function passesOn(doc: Document, view: Window): boolean {
 /** True if a fixed box in this element moves along with it instead of staying in the window. */
 export function holdsFixed(element: Element, view: Window): boolean {
   const { display, transform, translate, rotate, scale, perspective, filter, backdropFilter, contain, willChange } = view.getComputedStyle(element);
+  if (display === "contents") return false;
   // A filter for the whole page is one for the window, and a piece of a line cannot be turned.
   if (element.parentElement && [filter, backdropFilter].some(isSet)) return true;
-  return display !== "inline" && ([transform, translate, rotate, scale, perspective].some(isSet) || /paint|layout|strict|content/.test(contain) || HOLDS_FIXED.test(willChange));
+  return display !== "inline" && ([transform, translate, rotate, scale, perspective].some(isSet) || /paint|layout|strict|content/.test(contain) && !/^(?:table-(?!cell|caption)|ruby)/.test(display) || HOLDS_FIXED.test(willChange));
 }
 
 export type Words = Map<Text, Set<number>>;
@@ -124,6 +125,15 @@ export function edgeOf({ boxShadow, outlineStyle, outlineWidth, outlineOffset }:
   return Math.max(lengths.reduce((sum, value) => sum + Math.abs(px(value)), 0), outlineStyle === "none" ? 0 : px(outlineWidth) + px(outlineOffset));
 }
 
+/** How far a drawing of a box can lie away from it: another shadow, the box in a mirror, or its frame. */
+function shiftOf(style: CSSStyleDeclaration, { width, height }: DOMRect): number {
+  const { filter, borderImageSource, borderImageOutset } = style;
+  const mirror = (style as unknown as Readonly<Record<string, string | undefined>>).webkitBoxReflect;
+  const sum = (text: string) => (text.replace(/(?:rgb|color|ok|la|lc|h)[\w-]*\([^()]*\)/g, "").match(/-?[\d.]+/g) ?? []).reduce((all, value) => all + Math.abs(px(value)), 0);
+  const shadows = filter.match(/drop-shadow\((?:[^()]|\([^)]*\))*\)/g) ?? [];
+  return sum(shadows.join(" ")) + (isSet(mirror) ? Math.max(width, height) + sum(mirror!.replace(/\w+-gradient[^]*/, "")) : 0) + (isSet(borderImageSource) ? sum(borderImageOutset) * Math.max(1, px(style.borderTopWidth), px(style.borderLeftWidth)) : 0);
+}
+
 /** Large and dense enough to hide what is behind it. */
 export function isSolid(style: CSSStyleDeclaration): boolean {
   const { backgroundColor, backgroundImage, content, borderTopWidth, borderLeftWidth, borderBottomWidth, borderRightWidth } = style;
@@ -170,10 +180,11 @@ export const PARTS = ["::before", "::after"] as const;
 export function extentOf(page: Page, element: Element): Box | null {
   const inner = [element, ...element.querySelectorAll("*")];
   const boxes = inner.flatMap((part): Box[] => {
-    const { left, top, right, bottom, width, height } = part.getBoundingClientRect();
+    const place = part.getBoundingClientRect();
+    const { left, top, right, bottom, width, height } = place;
     const style = page.style(part);
     if (style.visibility !== "visible" || style.display === "none") return [];
-    const edge = edgeOf(style);
+    const edge = edgeOf(style) + shiftOf(style, place);
     const own = edge > 20 || width > 0 && height > 0 ? [{ left: left - edge, top: top - edge, right: right + edge, bottom: bottom + edge }] : [];
     return [...own, ...PARTS.flatMap((name) => partBox(page.view, part, name) ?? [])];
   });
