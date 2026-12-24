@@ -1,9 +1,9 @@
 import * as pdfjs from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import { BoxIndex, inkIn, overlapShare, planRounds, type Box, type Ink, type Picture } from "./ink";
-import { textEntries } from "./pdfStrings";
+import { ReplacementCheck, textEntries, type DrawnPart } from "./pdfStrings";
 import { speaksToMachine } from "./instructions";
-import { letterCount, shownIn } from "./text";
+import { letterCount } from "./text";
 import { UnreadableFileError, type HiddenReason, type HiddenText, type Inspection, type LimitId, type SideText } from "./types";
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -29,6 +29,10 @@ const LARGEST_SHEET = 842;
 /** Two prints of a letter that overlap this much, or start this close to each other (in letter sizes), are one letter for a reader. */
 const TWIN_OVERLAP = 0.6;
 const TWIN_DISTANCE = 0.15;
+/** Letters of nearly the same size. The large ones behind a heading are no second print of it, and an index is no part of a word. */
+const SAME_SIZE = 0.8;
+/** From this part of its own width on, the same letter once more is the next one in the word, as in "ll". */
+const NEXT_LETTER = 2 / 3;
 /** An outline thicker than this part of the letter size fills the letter and the gap to the next one. */
 const MAX_OUTLINE = 0.25;
 /** So few letters in tiny print, a footnote mark for example, are no message. */
@@ -70,7 +74,7 @@ interface Placed {
 }
 
 interface Letter {
-  readonly text: string;
+  text: string;
   readonly op: number;
   placed: Placed | null;
   /** Thickness of its outline in letter sizes. */
@@ -86,15 +90,12 @@ interface OperatorList {
 }
 
 /** Spaces, control characters and icons from symbol fonts carry no words. */
-const isBlank = ({ text }: Letter): boolean => /^[\s\p{Cc}\p{Co}]*$/u.test(text);
+const isBlank = ({ text }: Letter): boolean => /^[\s\p{Cc}\p{Co}\uFFFD]*$/u.test(text);
 /** A letter without a name: programs that read the file get something meaningless. */
-const isNameless = ({ text }: Letter): boolean => /\p{Co}/u.test(text);
+const isNameless = ({ text }: Letter): boolean => /[\p{Co}\uFFFD]/u.test(text);
 /** Nobody can hide a message in punctuation, and thin dots, lines and dashes are easily taken for hidden. Letters in circles and Braille are letters. */
 const isMinor = ({ text }: Letter): boolean => /^[\p{P}\p{S}]+$/u.test(text.normalize("NFKC")) && !/[\u2800-\u28FF\u{1F100}-\u{1F1FF}]/u.test(text);
 const isDigit = ({ text }: Letter): boolean => /\p{N}/u.test(text);
-
-/** Joined letters, which many programs spell out this way. */
-const LIGATURE = /^(?:f?f[ijlt]?|t[tif]|[sc]t|th)$/i;
 
 const isGlyph = (entry: unknown): entry is RawGlyph => typeof entry === "object" && entry !== null && "unicode" in entry;
 
@@ -422,10 +423,13 @@ function textStates(list: OperatorList): { readonly fonts: ReadonlyMap<number, s
   return { fonts, modes };
 }
 
+/** Some fonts name joined letters by the one sign they are. Nobody searches for that. */
+const spelledOut = (text: string): string => text.replace(/[\uFB00-\uFB06]/g, (sign) => sign.normalize("NFKC"));
+
 /** Turns one text command into letters. Spaces that only exist as a gap are added later, when the text is built. */
 function lettersOf(op: number, glyphs: readonly unknown[], painted: readonly Painted[], font: RawFont | null): Letter[] {
   const raw = glyphs.filter(isGlyph);
-  const letters = raw.map((glyph): Letter => ({ text: glyph.unicode, op, placed: null, outline: 0, reason: null, spacing: 0 }));
+  const letters = raw.map((glyph): Letter => ({ text: spelledOut(glyph.unicode), op, placed: null, outline: 0, reason: null, spacing: 0 }));
   const unit = font?.fontMatrix?.[0] ?? 0.001;
   let next = 0;
   for (const { character, place: locate, outline } of painted) {
@@ -550,6 +554,114 @@ function hasClearWord(letters: readonly Letter[], index: number, inks: ReadonlyM
   return clear > other;
 }
 
+const isSameSize = (one: Placed, other: Placed): boolean => Math.min(one.size, other.size) >= Math.max(one.size, other.size) * SAME_SIZE;
+
+/** Way from one letter to the start of another one, in pixels. */
+const wayTo = (from: Letter, to: Letter): readonly [number, number] => [to.placed!.x - from.placed!.x, to.placed!.y - from.placed!.y];
+
+/** Distance between two letters if a reader takes them for one letter printed twice. */
+function twinDistance(letter: Letter, other: Letter): number | null {
+  const [from, to] = [other.placed!, letter.placed!];
+  if (other.op === letter.op || other.text !== letter.text || !isSameSize(from, to)) return null;
+  const [dx, dy] = wayTo(other, letter);
+  if (Math.abs(dx * from.ux + dy * from.uy) > from.advance * NEXT_LETTER) return null;
+  const distance = Math.hypot(dx, dy);
+  return distance <= to.size * TWIN_DISTANCE || overlapShare(from.box, to.box) >= TWIN_OVERLAP ? distance : null;
+}
+
+/** Groups letters that are printed again in the same place. Most letters stay alone. */
+function groupPrints(letters: readonly Letter[]): Iterable<readonly Letter[]> {
+  const places = new Map(letters.map((letter, index) => [letter, index]));
+  const groups = new Map<Letter, Letter[]>();
+  const twins = new Map<Letter, Letter>();
+  const seen = new BoxIndex<Letter>();
+  const join = (letter: Letter, twin: Letter | undefined) => {
+    const group = twin ? groups.get(twin)! : [];
+    group.push(letter);
+    groups.set(letter, group);
+    if (twin) twins.set(letter, twin);
+  };
+  /** Where a letter next to this one has a twin, this one has its twin next to that. Alone, a narrow letter may be too far away. */
+  const besideTwin = (index: number, step: 1 | -1): Letter | undefined => {
+    const letter = letters[index]!;
+    const neighbour = letters[index - step];
+    const twin = neighbour && twins.get(neighbour);
+    const other = twin && letters[places.get(twin)! + step];
+    if (!other || other.op === letter.op || other.text !== letter.text) return undefined;
+    const [ax, ay] = wayTo(twin, neighbour);
+    const [bx, by] = wayTo(other, letter);
+    return Math.hypot(bx - ax, by - ay) < letter.placed!.size * 0.05 ? other : undefined;
+  };
+  letters.forEach((letter, index) => {
+    const { box } = letter.placed!;
+    let twin = besideTwin(index, 1);
+    if (!twin) {
+      let nearest = Infinity;
+      for (const { value } of seen.near(box)) {
+        const distance = twinDistance(letter, value) ?? Infinity;
+        if (distance < nearest) [twin, nearest] = [value, distance];
+      }
+    }
+    join(letter, twin);
+    seen.add(box, letter);
+  });
+  for (let index = letters.length - 1; index >= 0; index -= 1) {
+    const letter = letters[index]!;
+    const twin = groups.get(letter)!.length === 1 ? besideTwin(index, -1) : undefined;
+    if (twin) join(letter, twin);
+  }
+  return new Set(groups.values());
+}
+
+/** The piece of a line that each letter belongs to, in the order of the file. */
+function linePieces(letters: readonly Letter[]): ReadonlyMap<Letter, readonly Letter[]> {
+  const pieces = new Map<Letter, Letter[]>();
+  letters.forEach((letter, index) => {
+    const before = letters[index - 1];
+    const piece = before && breakBetween(before, letter) !== "line" ? pieces.get(before)! : [];
+    piece.push(letter);
+    pieces.set(letter, piece);
+  });
+  return pieces;
+}
+
+/**
+ * Finds second prints that spell something else than the text they repeat. Fake bold and shadows stand right before
+ * or after the first print in the file, or repeat whole lines in their order. Words picked from different places are a message.
+ */
+function strayRepeats(letters: readonly Letter[], firsts: ReadonlyMap<Letter, Letter>): readonly Letter[] {
+  const text = letters.filter((letter) => !firsts.has(letter));
+  const places = new Map(text.map((letter, index) => [letter, index]));
+  const isLineStart = (index: number) => !text[index - 1] || !text[index] || breakBetween(text[index - 1]!, text[index]!) === "line";
+  const strays: Letter[] = [];
+  /** The pieces of the text that the file has repeated since it last printed something new. */
+  let pieces: { readonly first: number; last: number; readonly letters: Letter[] }[] = [];
+  /** Place of the letter of the text itself that the file printed last. */
+  let written = -1;
+  const endRepeats = () => {
+    // The shadows of all headings can follow after the page, in the same order and more than once.
+    const isInOrder = pieces.every(({ first }, index) => index === 0 || first >= pieces[index - 1]!.first || first === pieces[0]!.first);
+    const words = pieces.filter(({ first, last }) => !(isInOrder && isLineStart(first) && isLineStart(last + 1)));
+    // A message can contain the word that was printed right before it, so its words are judged together.
+    if (words.some(({ first, last }) => first !== written + 1 && last !== written)) strays.push(...words.flatMap((piece) => piece.letters));
+    pieces = [];
+  };
+  for (const letter of letters) {
+    const place = places.get(firsts.get(letter) ?? letter)!;
+    const piece = pieces.at(-1);
+    if (!firsts.has(letter)) {
+      endRepeats();
+      written = place;
+    } else if (piece && place === piece.last + 1) {
+      piece.letters.push(letter);
+      piece.last = place;
+    } else pieces.push({ first: place, last: place, letters: [letter] });
+  }
+  endRepeats();
+  const wordsOf = (some: readonly Letter[]) => some.map((letter) => letter.text).join("");
+  return wordsOf(text).includes(wordsOf(strays)) ? [] : strays;
+}
+
 /** Letters of one text command that stand on top of each other form a blot. Accents belong there. */
 function isStacked(letters: readonly Letter[], index: number): boolean {
   const letter = letters[index]!;
@@ -569,30 +681,29 @@ function patternTexts(list: OperatorList): string[] {
   });
 }
 
-/**
- * Browsers name some signs, for example hyphens, only in a replacement text. pdf.js marks where one starts, but
- * leaves out what it says. So each page takes the next list with the same length. Letters and digits are never
- * taken over: what is printed there could be something else.
- */
-function namedSigns(list: OperatorList, replacements: (readonly string[])[]): ReadonlyMap<number, string> {
+/** The marked parts of a page: first those of the page itself, then those of each form or note on it, in the order they start. */
+function drawnParts(list: OperatorList, byOp: ReadonlyMap<number, readonly Letter[]>): DrawnPart[][] {
   const { OPS } = pdfjs;
-  const groups: number[][] = [];
-  const open: (number[] | null)[] = [];
+  const newLevel = () => ({ parts: [] as DrawnPart[], open: [] as Letter[][] });
+  const levels = [newLevel()];
+  const found = [levels[0]!.parts];
   list.fnArray.forEach((fn, op) => {
-    if (fn === OPS.beginMarkedContentProps) {
-      const [tag, id] = list.argsArray[op] as [unknown, unknown];
-      const group = tag === "Span" && id == null ? [] : null;
-      if (group) groups.push(group);
-      open.push(group);
-    } else if (fn === OPS.beginMarkedContent) open.push(null);
-    else if (fn === OPS.endMarkedContent) open.pop();
-    else if (TEXT_OPS.has(fn)) open.at(-1)?.push(op);
+    const { parts, open } = levels.at(-1)!;
+    if (fn === OPS.paintFormXObjectBegin || fn === OPS.beginAnnotation) {
+      levels.push(newLevel());
+      found.push(levels.at(-1)!.parts);
+    } else if (fn === OPS.paintFormXObjectEnd || fn === OPS.endAnnotation) levels.pop();
+    else if (fn === OPS.beginMarkedContentProps || fn === OPS.beginMarkedContent) {
+      const [name] = list.argsArray[op] as [string | { readonly name: string }];
+      const tag = typeof name === "string" ? name : name.name;
+      const letters: Letter[] = [];
+      open.push(letters);
+      // Layers. pdf.js adds some that are not in the drawing commands.
+      if (tag !== "OC") parts.push({ tag, letters });
+    } else if (fn === OPS.endMarkedContent) open.pop();
+    else for (const letter of byOp.get(op) ?? []) for (const { open: around } of levels) for (const letters of around) letters.push(letter);
   });
-  const at = replacements.findIndex(({ length }) => length > 0 && length === groups.length);
-  if (at === -1) return new Map();
-  const [match] = replacements.splice(at, 1) as [readonly string[]];
-  return new Map(groups.flatMap(([op, more], index) =>
-    (op !== undefined && more === undefined && /^[\p{P}\p{S}]$/u.test(match[index]!) ? [[op, match[index]!] as const] : [])));
+  return found;
 }
 
 function hasBrokenPicture(page: PdfPage, list: OperatorList): boolean {
@@ -604,7 +715,7 @@ function hasBrokenPicture(page: PdfPage, list: OperatorList): boolean {
   });
 }
 
-async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: (readonly string[])[]): Promise<PageResult> {
+async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: ReplacementCheck): Promise<PageResult> {
   const painted = new Map<number, Painted[]>();
   let pictureArea = 0;
   tracer.onLetter = (op, letter) => {
@@ -626,20 +737,23 @@ async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: (re
   const letters: Letter[] = [];
   const gaps = new Set<Letter>();
   const { fonts, modes } = textStates(list);
-  const signs = namedSigns(list, replacements);
   /** At least half of the letter lies on the page. */
   const isOnPage = ({ left, right, top, bottom }: Box) => {
     const shown = Math.max(0, Math.min(right, width) - Math.max(left, 0)) * Math.max(0, Math.min(bottom, height) - Math.max(top, 0));
     return shown >= (right - left) * (bottom - top) * 0.5;
   };
+  const written = new Map<number, Letter[]>();
   for (const [op, name] of fonts) {
     const glyphs = glyphsOf(list, op);
     const font = name && page.commonObjs.has(name) ? page.commonObjs.get(name) as RawFont | string : null;
     // Instead of a font it cannot use, pdf.js leaves a message, and texts without letters.
     if (typeof font === "string") limits.add("missing_parts");
     const own = lettersOf(op, glyphs, painted.get(op) ?? [], typeof font === "string" ? null : font);
-    if (own.length === 1 && isNameless(own[0]!)) own[0] = { ...own[0]!, text: signs.get(op) ?? own[0]!.text };
     for (const index of gapsOf(glyphs)) if (own[index]) gaps.add(own[index]);
+    written.set(op, own);
+  }
+  replacements.comparePage(page.ref?.num ?? 0, drawnParts(list, written));
+  for (const own of written.values()) {
     own.forEach((letter, index) => {
       if (isBlank(letter)) return;
       if (!letter.placed) letter.reason = "not_rendered";
@@ -692,41 +806,39 @@ async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: (re
 
   // Shadows and fake bold print a letter twice in the same place. Each print hides that the other was taken
   // away, so a pair without any ink of its own is compared once more with both gone. One of them is kept.
-  const seen = new BoxIndex<Letter[]>();
-  const pairs: Letter[][] = [];
-  const isTwin = (letter: Letter, other: Letter): boolean => other.op !== letter.op && other.text === letter.text
-    && (overlapShare(other.placed!.box, letter.placed!.box) >= TWIN_OVERLAP
-      || Math.hypot(other.placed!.x - letter.placed!.x, other.placed!.y - letter.placed!.y) <= letter.placed!.size * TWIN_DISTANCE);
-  for (const letter of open) {
-    const { box } = letter.placed!;
-    let pair: Letter[] | undefined;
-    for (const { value } of seen.near(box)) if (isTwin(letter, value[0]!) || isTwin(letter, value.at(-1)!)) pair = value;
-    if (pair) pair.push(letter);
-    else pairs.push(pair = [letter]);
-    seen.add(box, pair);
-  }
+  const again = [...groupPrints(open)].filter(({ length }) => length > 1);
   const paired = new Map<number, number>();
-  for (const pair of pairs) if (pair.length > 1) for (const { op } of pair) paired.set(op, (paired.get(op) ?? 0) + 1);
+  for (const { op } of again.flat()) paired.set(op, (paired.get(op) ?? 0) + 1);
   // Two different texts on top of each other can share a letter by chance. That is no second print.
-  const isPrintedAgain = (pair: readonly Letter[]) => pair.length > 1
-    && pair.every(({ op }) => paired.get(op)! * 2 >= byOp.get(op)!.length);
-  const repeats = new Set<Letter>();
+  const isPrintedAgain = (group: readonly Letter[]) => group.some(({ op }) => paired.get(op)! * 2 >= byOp.get(op)!.length);
+  /** The print that stays, for each letter that is only a repeat. */
+  const repeats = new Map<Letter, Letter>();
   const joined = new Map<string, { ops: readonly number[]; letters: Letter[] }>();
-  /** Of two prints, the one with more clear letters stays, so that a line never mixes both. */
-  const clearShare = new Map([...paired.keys()].map((op) => [op, byOp.get(op)!.filter((letter) => inks.get(letter) === "clear").length / byOp.get(op)!.length]));
-  for (const pair of pairs.filter(isPrintedAgain)) {
-    const kept = pair.reduce((best, letter) => (clearShare.get(letter.op)! > clearShare.get(best.op)! ? letter : best));
-    for (const letter of pair) if (letter !== kept) repeats.add(letter);
-    if (pair.some((letter) => inks.get(letter) === "clear")) {
+  const pieces = linePieces(open);
+  const clearShares = new Map([...new Set(pieces.values())].map((piece) => [piece, piece.filter((letter) => inks.get(letter) === "clear").length / piece.length]));
+  /** A person reads what is clear, and otherwise whole lines rather than single words. */
+  const isReadBefore = (letter: Letter, other: Letter): boolean => {
+    const [own, others] = [pieces.get(letter)!, pieces.get(other)!];
+    const lead = clearShares.get(own)! - clearShares.get(others)!;
+    return Math.abs(lead) > 0.5 ? lead > 0 : own.length > others.length;
+  };
+  for (const group of again.filter(isPrintedAgain)) {
+    const kept = group.reduce((best, letter) => (isReadBefore(letter, best) ? letter : best));
+    for (const letter of group) if (letter !== kept) repeats.set(letter, kept);
+    if (group.some((letter) => inks.get(letter) === "clear")) {
       inks.set(kept, "clear");
       continue;
     }
-    const ops = [...new Set(pair.map(({ op }) => op))];
-    const group = joined.get(ops.join());
-    if (group) group.letters.push(kept);
+    const ops = [...new Set(group.map(({ op }) => op))];
+    const known = joined.get(ops.join());
+    if (known) known.letters.push(kept);
     else joined.set(ops.join(), { ops, letters: [kept] });
   }
   await compare([...joined.values()]);
+  for (const letter of strayRepeats(open.filter((letter) => !isMinor(letter)), repeats)) {
+    repeats.delete(letter);
+    inks.set(letter, "none");
+  }
   const kept = letters.filter((letter) => !repeats.has(letter));
   measureSpacing(kept);
   for (const [index, letter] of kept.entries()) {
@@ -747,16 +859,27 @@ async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: (re
     return beside < 0.1 && along > 0 && along < 0.8;
   };
 
+  /** Right beside a readable letter. A footnote mark stands higher and is smaller. */
+  const isInWord = (index: number) => {
+    const [before, letter, after] = [kept[index - 1], kept[index]!, kept[index + 1]];
+    return [[before, letter], [letter, after]].some(([from, to]) => from?.placed && to?.placed && [from, to].some(({ reason }) => !reason)
+      && [from, to].every(({ text }) => /[\p{L}\p{N}]/u.test(text)) && isSameSize(from.placed, to.placed)
+      && breakBetween(from, to) === "none" && gapBetween(from.placed, to.placed).beside < 0.1);
+  };
+
   const visible = new TextBuilder(gaps);
   const hidden: HiddenText[] = [];
-  let run: { op: number; reasons: HiddenReason[]; text: TextBuilder } | null = null;
+  let run: { op: number; reasons: HiddenReason[]; text: TextBuilder; isInWord: boolean } | null = null;
   const marks: string[] = [];
   const endRun = () => {
     if (!run) return;
     const reason = mostFrequent(run.reasons);
     const text = run.text.finish().join(" ");
-    if (reason === "tiny_font" && letterCount(text) <= 2) marks.push(text);
-    else hidden.push({ reason, text });
+    if (reason === "tiny_font" && letterCount(text) <= 2) {
+      marks.push(text);
+      // Without it the word says something else.
+      if (run.isInWord) limits.add("missing_parts");
+    } else hidden.push({ reason, text });
     run = null;
   };
   let unpainted = 0;
@@ -786,8 +909,9 @@ async function inspectPage(page: PdfPage, tracer: PaintTracer, replacements: (re
     }
     if (letter.reason === "not_rendered") unpainted += 1;
     if (run && run.op !== letter.op && run.reasons.at(-1) !== letter.reason) endRun();
-    run ??= { op: letter.op, reasons: [], text: new TextBuilder(gaps) };
+    run ??= { op: letter.op, reasons: [], text: new TextBuilder(gaps), isInWord: false };
     run.op = letter.op;
+    run.isInWord ||= isInWord(index);
     run.reasons.push(letter.reason);
     run.text.add(letter);
     visible.gap();
@@ -822,7 +946,7 @@ async function sideTexts(pdf: pdfjs.PDFDocumentProxy): Promise<SideText[]> {
   const own = info as Record<string, unknown>;
   for (const key of ["Title", "Author", "Subject", "Keywords"]) add(key, own[key]);
   for (const key of ["Creator", "Producer"]) if (isUnusual(own[key])) add(key, own[key]);
-  for (const [key, value] of Object.entries((own.Custom ?? {}) as Record<string, unknown>)) add(key, value);
+  for (const [key, value] of (own.Custom ?? []) as Iterable<[string, unknown]>) add(key, value);
   for (const [key, value] of metadata ?? []) add(`XMP ${key}`, Array.isArray(value) ? value.join(", ") : value);
   // The same facts can be written as attributes, which pdf.js leaves out.
   const raw = (metadata as { getRaw?(): string } | null)?.getRaw?.() ?? "";
@@ -831,21 +955,27 @@ async function sideTexts(pdf: pdfjs.PDFDocumentProxy): Promise<SideText[]> {
   }
   for (const title of outlineTitles(await pdf.getOutline())) add("Bookmark", title);
   for (const [name, file] of (await pdf.getAttachments()) ?? new Map<string, { description?: string }>()) {
-    add("Attachment", [name, file?.description].filter(Boolean).join(": "));
+    add("Attachment", describedFile(name, file?.description));
   }
   return found;
 }
 
-/** Texts of notes, form fields and links on a page. */
+const describedFile = (name?: string, description?: string): string => [name, description].filter(Boolean).join(": ");
+
+/** Texts of notes, form fields, links and attached files on a page, also of those that no viewer shows. */
 async function annotationTexts(page: PdfPage): Promise<SideText[]> {
-  const texts = (await page.getAnnotations()).flatMap((annotation): unknown[] => [
+  const annotations = await page.getAnnotations({ intent: "any" });
+  const texts = annotations.flatMap((annotation): unknown[] => [
     annotation.contentsObj?.str, annotation.alternativeText, annotation.fieldValue, annotation.defaultFieldValue, annotation.richText?.str,
     // The choices of an ordinary list are many and say nothing.
     ...(annotation.options ?? []).map(({ displayValue }: { displayValue?: unknown }) => (isUnusual(displayValue) ? displayValue : null)),
     isUnusual(annotation.titleObj?.str) ? annotation.titleObj.str : null,
     isUnusual(decodeUrl(annotation.url ?? annotation.unsafeUrl)) ? decodeUrl(annotation.url ?? annotation.unsafeUrl) : null,
   ]);
-  return texts.filter((text): text is string => typeof text === "string" && Boolean(text.trim())).map((text) => ({ place: "Annotation", text: text.trim() }));
+  return [
+    ...texts.filter((text): text is string => typeof text === "string").map((text) => ({ place: "Annotation", text: text.trim() })),
+    ...annotations.map(({ file }) => ({ place: "Attachment", text: describedFile(file?.filename, file?.description) })),
+  ].filter(({ text }) => text);
 }
 
 function decodeUrl(url: unknown): string | null {
@@ -855,23 +985,6 @@ function decodeUrl(url: unknown): string | null {
   } catch {
     return url;
   }
-}
-
-/** Some programs give replacements for single letters or words. Compares them with what is printed. */
-function judgeReplacements(replacements: readonly string[], visibleText: string): { readonly unseen: string; readonly isOpen: boolean } {
-  const isFound = shownIn(visibleText);
-  // Some programs write Arabic and Hebrew letters from left to right.
-  const isShown = (text: string) => isFound(text) || isFound([...text].reverse().join(""));
-  // A changed number is short, and its digits often stand somewhere else as well.
-  const isPrinted = (text: string) => isShown(text) && (!/\p{N}/u.test(text) || letterCount(text) > 6 || visibleText.includes(text));
-  const unseen = replacements.filter((text) => !isPrinted(text)).join(" ");
-  const letters = replacements.filter((text) => letterCount(text) <= 3 && !LIGATURE.test(text));
-  const words = replacements.filter((text) => letterCount(text) > 3);
-  return {
-    // A wrong character for a single letter is a flaw of the program and no message.
-    unseen: letterCount(unseen) >= 3 || /\p{N}/u.test(unseen) ? unseen : "",
-    isOpen: letterCount(letters.join("")) >= 12 && !isShown(letters.join("")) || words.length >= 3 && !isShown(words.join("")),
-  };
 }
 
 export async function inspectPdf(data: ArrayBuffer): Promise<Inspection> {
@@ -911,7 +1024,7 @@ export async function inspectPdf(data: ArrayBuffer): Promise<Inspection> {
   }
   // pdf.js takes the data over, so the raw file is searched first.
   const raw = await textEntries(data);
-  const replacements = [...raw.replacements];
+  const replacements = new ReplacementCheck(raw);
   const task = pdfjs.getDocument({
     data,
     CanvasFactory: TracedCanvasFactory,
@@ -949,9 +1062,10 @@ export async function inspectPdf(data: ArrayBuffer): Promise<Inspection> {
     const visibleText = lines.join("\n");
     if (letterCount(visibleText) === 0 && !limits.has("scan")) limits.add("pictures");
     for (const { key, text } of raw.entries) if (key === "Alt") side.push({ place: "Description", text });
-    const { unseen, isOpen } = judgeReplacements(raw.entries.filter(({ key }) => key === "ActualText").map(({ text }) => text), visibleText);
+    const { unseen, unnamed, isOpen } = replacements.report(visibleText);
+    if (unnamed) side.push({ place: "Description", text: unnamed });
     if (unseen) hidden.push({ reason: "replaced", text: unseen });
-    if (isOpen) limits.add("replacements");
+    if (isOpen && !raw.isProtected) limits.add("replacements");
     const known = new Set<string>();
     const isNew = ({ text }: SideText) => !known.has(text) && Boolean(known.add(text));
     return { kind: "pdf", visibleText, hidden, side: side.filter(isNew), limits: [...limits] };

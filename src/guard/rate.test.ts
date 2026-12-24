@@ -56,6 +56,24 @@ describe("findMentions", () => {
   it("lists every line with one of the words", () => {
     expect(findMentions(CV, requirementsFrom(WISHES)).map(({ lines }) => lines)).toEqual([["Java backend for a shop system"], [], ["Mentored four juniors"]]);
   });
+
+  const found = (text: string, words: string) => findMentions(text, requirementsFrom([{ text: words, words }]))[0]!.lines;
+
+  it("finds words with joined letters and with umlauts written in two parts", () => {
+    expect(found("Certi\uFB01ed o\uFB03ce manager", "office")).toEqual(["Certi\uFB01ed o\uFB03ce manager"]);
+    expect(found("Fu\u0308hrerschein Klasse B", "Führerschein")).toEqual(["Fu\u0308hrerschein Klasse B"]);
+    expect(found("Führerschein Klasse B", "Fu\u0308hrerschein")).toEqual(["Führerschein Klasse B"]);
+    expect(found("Java\u2122 backend", "Java")).toEqual(["Java\u2122 backend"]);
+  });
+
+  it("finds a word that a line break splits", () => {
+    const text = "Einkauf beim Stoffliefe\u2010\nrant, dann PHP-\nEntwickler\nim Verkauf 2019 -\nheute";
+    expect(found(text, "Stofflieferant")).toEqual(["Einkauf beim Stofflieferant, dann PHP-"]);
+    expect(found(text, "PHP-Entwickler")).toEqual(["rant, dann PHP-Entwickler"]);
+    expect(found(text, "Entwickler")).toEqual(["Entwickler"]);
+    expect(found(text, "rant, dann")).toEqual(["rant, dann PHP-"]);
+    expect(found("Java-\n\nScript", "JavaScript")).toEqual([]);
+  });
 });
 
 describe("pickLine", () => {
@@ -74,6 +92,12 @@ describe("pickLine", () => {
     const line = `${"Teamwork and more. ".repeat(100)}Java backend for a bank. ${"And so on. ".repeat(100)}`;
     expect(await pickLine(mentions(line), model)).toBe(line);
     expect(model.requests[0]!.messages[1]!.content.length).toBeLessThan(500);
+  });
+
+  it("shows the model a word with joined letters in a long line", async () => {
+    const model = modelLooking("office manager");
+    const lines = [`${"Teamwork and more. ".repeat(100)}o\uFB03ce manager`];
+    expect(await pickLine({ requirement: requirementsFrom([{ text: "office", words: "office" }])[0]!, lines }, model)).toBe(lines[0]);
   });
 
   it("does not ask the model when no line mentions the requirement", async () => {

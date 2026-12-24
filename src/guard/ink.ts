@@ -25,6 +25,8 @@ const MIN_SHARE = 0.5;
 const MIN_SHARE_OUTLINED = 0.2;
 /** Pixels filled less than this do not belong to a letter. */
 const EDGE = 16;
+/** From this share of the best filled pixel on, a pixel counts for the height. Thin upright strokes fill none completely. */
+const MIN_FILL = 0.25;
 const CELL = 96;
 /** Nothing readable is stacked deeper than this in one cell. */
 const MAX_PER_CELL = 4_000;
@@ -127,11 +129,12 @@ export function inkIn({ box, ux, uy, size, isLarge, isOutlined }: Look, complete
     for (let x = left; x < right; x += 1) {
       const index = (y * width + x) * 4;
       const cover = stencil.data[index + 3]!;
-      if (cover < needed) continue;
-      strokes += 1;
+      if (cover < Math.max(EDGE, peak * MIN_FILL)) continue;
       const across = x * -uy + y * ux;
       lowest = Math.min(lowest, across);
       highest = Math.max(highest, across);
+      if (cover < needed) continue;
+      strokes += 1;
       // A thin stroke fills a pixel only partly, which pales it. This works out the colour of the stroke itself.
       const behind = at(without, index);
       const color = at(complete, index).map((value, channel) =>
