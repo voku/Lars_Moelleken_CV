@@ -1,4 +1,4 @@
-import { copyPage, type PageCopy } from "./htmlCopy";
+import { copyPage, LINE_MARKER, type PageCopy } from "./htmlCopy";
 import { boxesIn, cutWords, MAX_RIGHT, partsOf, WINDOW, withFrame } from "./htmlFrame";
 import { passesOn, px, windowOf } from "./htmlPage";
 import { drawnSize } from "./htmlSpace";
@@ -73,6 +73,7 @@ export class Drawing {
   readonly #name = `x-${Math.random().toString(36).slice(2)}`;
   readonly #layer: string;
   readonly #look: string;
+  readonly #writing: string;
   readonly #ground: string;
   #misplaced: Promise<ReadonlySet<Word>> | undefined;
 
@@ -81,11 +82,14 @@ export class Drawing {
     const canvas = canvasOf(doc, view);
     this.#ground = canvas.color;
     this.#look = `color-scheme:${canvas.isDark ? "dark" : "light"}`;
+    // The window takes over the direction of the lines, too.
+    this.#writing = view.getComputedStyle(passesOn(doc, view) ? doc.body : doc.documentElement).writingMode;
     this.#copy = copyPage(doc, view, new Set(passages.map(({ node }) => node)), this.#name);
     const set = (element: Element, name: string, value: string) => this.#copy.twins.get(element)?.style.setProperty(name, value);
     const owner = groundOwner(doc, view);
     this.#layer = owner ? layerOf(doc, view, owner) : "display:none";
     if (owner) set(owner, "background", "none");
+    set(doc.documentElement, "writing-mode", this.#writing);
     // The window has taken this over, too.
     set(windowOf(doc, view).owner, "overflow", "visible");
     for (const back of backs) for (const element of [back, ...back.querySelectorAll("*")]) set(element, "visibility", "hidden");
@@ -114,11 +118,11 @@ export class Drawing {
     }
     const page = new XMLSerializer().serializeToString(root);
     for (const step of undo.reverse()) step();
-    const style = escape(`${rules}\n${this.#name}{${MARKER_STYLE}}[${this.#name}=off]{visibility:hidden!important}`);
+    const style = escape(`${rules}\n${this.#name}{${MARKER_STYLE}}${this.#name}.${LINE_MARKER}{all:unset!important;display:inline!important}[${this.#name}=off],${this.#name}[${this.#name}=off]{visibility:hidden!important}`);
     return ({ left, top, height }) =>
       `<svg xmlns="http://www.w3.org/2000/svg" width="${WINDOW.width}" height="${height}" style="display:block;${this.#look}"><style>${style}</style>`
       + `<rect width="100%" height="100%" fill="${this.#ground}"/>`
-      + `<foreignObject x="${-left}" y="${-top}" width="${WINDOW.width}" height="${WINDOW.height}" style="overflow:visible">`
+      + `<foreignObject x="${-left}" y="${-top}" width="${WINDOW.width}" height="${WINDOW.height}" style="overflow:visible;writing-mode:${this.#writing}">`
       + `<div xmlns="http://www.w3.org/1999/xhtml" style="${escape(this.#layer)}"></div>${page}</foreignObject></svg>`;
   }
 

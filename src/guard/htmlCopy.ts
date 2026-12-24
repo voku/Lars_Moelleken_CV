@@ -32,6 +32,12 @@ const FOREIGN = "video,audio,iframe,object,embed,canvas";
 const PLAIN = /^(?:html|body|head|style|script|link|meta|base|title|frame|frameset)$/;
 const LOST_ATTRIBUTE = /^(?:style|class|srcset|sizes|loading|on.*)$/i;
 
+/** Values of one more layer for a mask. */
+const MASK_LAYER = [
+  ["mask-image", "linear-gradient(#0000,#0000)"], ["mask-size", "auto"], ["mask-position", "0 0"], ["mask-repeat", "repeat"],
+  ["mask-origin", "border-box"], ["mask-clip", "border-box"], ["mask-composite", "add"], ["mask-mode", "match-source"],
+] as const;
+
 /** Signs that a picture file must not contain. */
 export const clean = (text: string): string =>
   text.replace(/[\0-\x08\v\f\x0e-\x1f\ufffe\uffff]/g, "").replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, "\ufffd");
@@ -43,6 +49,16 @@ const exact = (value: string): string => value.replace(/-?[\d.]+(?=px)/g, (size)
 const INHERITED = /^(?:color|font|letter|word|line|text-(?:transform|shadow|align|indent)|white-space|-webkit-text)/;
 
 type Part = "::before" | "::after" | "::first-letter" | "::first-line" | "::marker" | "::details-content";
+
+/** Remembers a value of an element. The answer brings it back, and leaves no trace that a rule could find. */
+function keep(element: HTMLElement, name: string): () => void {
+  const hadStyle = element.hasAttribute("style");
+  const [value, priority] = [element.style.getPropertyValue(name), element.style.getPropertyPriority(name)];
+  return () => {
+    element.style.setProperty(name, value, priority);
+    if (!hadStyle) element.removeAttribute("style");
+  };
+}
 
 /** Values of elements as rules of a style sheet. Elements that look the same share one. */
 class Values {
@@ -94,6 +110,11 @@ class Values {
         : name === "font-size" ? false : LIKE_TEXT.test(name) ? value === color : value === this.#initial.get(name);
       if (!isUsual && value !== "") text += `${name}:${value};`;
     }
+    if (!part && this.#isClamped(element, style)) text += `display:-webkit-${style.display === "inline-block" ? "inline-" : ""}box;`;
+    if (!/^(?:none)?$/.test(style.maskImage) && !style.maskImage.includes('url("#')) {
+      // A picture leaves out a mask that covers nothing. One more layer, which hides nothing by itself, brings it back.
+      for (const [name, value] of MASK_LAYER) if (style.getPropertyValue(name) !== "") text += `${name}:${value},${style.getPropertyValue(name)};`;
+    }
     const display = this.#displays.get(part ?? "")?.get(element);
     if (display) text += `display:${display};`;
     const { transform, rotate, scale, perspective, offsetPath } = style;
@@ -101,6 +122,17 @@ class Values {
     // Something that fades in lies in front of its neighbours, even after it has come to rest. So does what can move over to the next page.
     if (isLifted || element.parentElement && !/^(?:none)?$/.test(style.getPropertyValue("view-transition-name"))) text += "isolation:isolate;";
     return text;
+  }
+
+  /** The browser calls a box that is cut off after some lines by the name of another kind. Only for the right kind, the old name changes nothing. */
+  #isClamped(element: Element, { webkitLineClamp, webkitBoxOrient, display }: CSSStyleDeclaration): boolean {
+    if (webkitLineClamp === "none" || webkitBoxOrient !== "vertical" || !/^(?:flow-root|inline-block)$/.test(display) || element.namespaceURI !== HTML) return false;
+    const { offsetHeight, scrollHeight } = element as HTMLElement;
+    const undo = keep(element as HTMLElement, "display");
+    (element as HTMLElement).style.setProperty("display", display === "inline-block" ? "-webkit-inline-box" : "-webkit-box", "important");
+    const isSame = (element as HTMLElement).offsetHeight === offsetHeight && element.scrollHeight === scrollHeight;
+    undo();
+    return isSame;
   }
 
   /** Names of the rules for an element and its parts. `more` comes last and wins. */
@@ -141,11 +173,11 @@ class Values {
       if (names.length === 0 || block.namespaceURI !== HTML || block.childElementCount === 0) continue;
       const inside = [...block.querySelectorAll("*")];
       for (const [, name, value] of names) {
-        const before = [block.style.getPropertyValue(name!), block.style.getPropertyPriority(name!)] as const;
+        const undo = keep(block, name!);
         const known = inside.map((element) => this.view.getComputedStyle(element).getPropertyValue(name!));
         block.style.setProperty(name!, value!, "important");
         for (const [index, element] of inside.entries()) if (this.view.getComputedStyle(element).getPropertyValue(name!) !== known[index]) found.set(element, `${found.get(element) ?? ""}${name!}:inherit;`);
-        block.style.setProperty(name!, ...before);
+        undo();
       }
     }
     return found;
@@ -229,6 +261,9 @@ function ownDisplays(doc: Document, view: Window): ReadonlyMap<string, ReadonlyM
   return found;
 }
 
+/** Class of a marker that is a piece of a line. */
+export const LINE_MARKER = "line";
+
 export interface PageCopy {
   readonly root: HTMLElement;
   /** Elements that take up no room have none. */
@@ -260,6 +295,14 @@ export function copyPage(doc: Document, view: Window, texts: ReadonlySet<Text>, 
     let before = node.previousSibling;
     while (before && !isFilled(before) && (before.nodeType !== Node.ELEMENT_NODE || (before as Element).getClientRects().length === 0)) before = before.previousSibling;
     return !before || before.nodeType === Node.ELEMENT_NODE && ((before as Element).localName === "br" || !/^(?:inline|contents|ruby)/.test(view.getComputedStyle(before as Element).display));
+  };
+
+  /** Gives the text in it a line of the height it has in the page. */
+  const lineMarker = ({ lineHeight }: CSSStyleDeclaration): HTMLElement => {
+    const marker = doc.createElement(name);
+    marker.setAttribute("class", LINE_MARKER);
+    marker.style.setProperty("line-height", lineHeight, "important");
+    return marker;
   };
 
   const copyOf = (element: Element, isShared: boolean): Element | null => {
@@ -307,8 +350,7 @@ export function copyPage(doc: Document, view: Window, texts: ReadonlySet<Text>, 
       if (node.nodeType === Node.ELEMENT_NODE) {
         const inner = copyOf(node as Element, isShared || /^(?:symbol|defs)$/.test(element.localName) && !isHtml);
         if (inner && isOld && isBlock && isEmptyLine(node)) {
-          const line = doc.createElement(name);
-          line.style.cssText = `display:inline!important;line-height:${style.lineHeight}!important`;
+          const line = lineMarker(style);
           line.append(inner);
           twin.append(line);
         } else if (inner) twin.append(inner);
@@ -320,9 +362,8 @@ export function copyPage(doc: Document, view: Window, texts: ReadonlySet<Text>, 
           continue;
         }
         // An element inside a sign of a formula would change its place.
-        const marker = element.namespaceURI === MATH ? twin : element.namespaceURI === SVG ? doc.createElementNS(SVG, "tspan") : doc.createElement(name);
+        const marker = element.namespaceURI === MATH ? twin : element.namespaceURI === SVG ? doc.createElementNS(SVG, "tspan") : isOld && isBlock ? lineMarker(style) : doc.createElement(name);
         marker.append(copy);
-        if (isOld && isBlock) (marker as HTMLElement).style.setProperty("line-height", style.lineHeight, "important");
         if (marker !== twin) twin.append(marker);
         if (isRead) markers.set(node as Text, marker);
       }

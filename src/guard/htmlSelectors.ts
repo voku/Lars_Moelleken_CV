@@ -3,7 +3,7 @@
 type StyleRule = CSSStyleRule & { readonly cssRules?: CSSRuleList };
 
 /** All rules, with those inside other rules. */
-const inner = (rules: CSSRuleList): CSSRule[] => [...rules].flatMap((rule) => [rule, ...("cssRules" in rule ? inner(rule.cssRules as CSSRuleList) : [])]);
+export const inner = (rules: CSSRuleList): CSSRule[] => [...rules].flatMap((rule) => [rule, ...("cssRules" in rule ? inner(rule.cssRules as CSSRuleList) : [])]);
 export const rulesOf = (doc: Document): CSSRule[] => [...doc.styleSheets].flatMap((sheet) => inner(sheet.cssRules));
 
 /** The rules of a page that is not open yet. */
@@ -28,9 +28,13 @@ export function selectorsOf(rules: readonly CSSRule[]): string[] {
   return [...new Set(rules.filter(isStyleRule).map(whole))];
 }
 
-const findAll = (root: ParentNode, selector: string): Element[] => {
+/** Pictures and forms can have names that take the place of functions of the page itself. */
+export const findIn = (root: Document | DocumentFragment, selector: string): Element[] =>
+  [...(root instanceof DocumentFragment ? DocumentFragment : Document).prototype.querySelectorAll.call(root, selector)];
+
+const findAll = (doc: Document, selector: string): Element[] => {
   try {
-    return [...root.querySelectorAll(selector)];
+    return findIn(doc, selector);
   } catch {
     return [];
   }
@@ -38,7 +42,7 @@ const findAll = (root: ParentNode, selector: string): Element[] => {
 
 /** Remembers what the selectors find. The answer tells whether they find something else in the body by now. */
 export function watch(doc: Document, selectors: readonly string[]): () => boolean {
-  const look = () => selectors.map((selector) => findAll(doc, selector.replace(/::[\w-]+(?:\([^)]*\))?/g, "")).filter((element) => !element.closest("head")));
+  const look = () => selectors.map((selector) => findAll(doc, selector.replace(/::[\w-]+(?:\([^)]*\))?/g, "")).filter((element) => !Element.prototype.closest.call(element, "head")));
   const before = look();
   return () => look().some((found, index) => found.length !== before[index]!.length || found.some((element, at) => element !== before[index]![at]));
 }

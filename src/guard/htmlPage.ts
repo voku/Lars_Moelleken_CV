@@ -71,12 +71,13 @@ export class Page {
 
   /** Sets values for an element, or for a part of it that cannot have a style of its own. */
   pin(element: HTMLElement, values: Values, part: string | null = null): void {
-    if (!part) {
+    // Elements that no browser knows cannot have a style of their own, either.
+    if (!part && "style" in element) {
       for (const [name, value] of Object.entries(values)) element.style.setProperty(name, value, "important");
       return;
     }
     if (!element.hasAttribute(this.#mark)) element.setAttribute(this.#mark, String(this.#marks += 1));
-    this.#sheet.insertRule(`[${this.#mark}="${element.getAttribute(this.#mark)!}"]${part}{${Object.entries(values).map(([name, value]) => `${name}:${value}!important`).join(";")}}`, this.#sheet.cssRules.length);
+    this.#sheet.insertRule(`[${this.#mark}="${element.getAttribute(this.#mark)!}"]${part ?? ""}{${Object.entries(values).map(([name, value]) => `${name}:${value}!important`).join(";")}}`, this.#sheet.cssRules.length);
   }
 
   linesOf(text: Text): Box[] {

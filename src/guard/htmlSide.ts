@@ -7,6 +7,8 @@ import type { SideText } from "./types";
 
 /** The browser shows a drawing instead of the text in these. */
 export const REPLACED = "progress,meter,annotation,annotation-xml,object[data]";
+/** These parts of a drawing are only for use somewhere else, or not for the eye. */
+export const NOT_DRAWN = "defs,symbol,clipPath,mask,pattern,marker,title,desc,metadata,foreignObject,script,style";
 
 const ATTRIBUTES: Readonly<Record<string, string>> = {
   alt: "Alternative text", title: "Tooltip", "aria-label": "Label for screen readers",
@@ -19,26 +21,51 @@ const TECHNICAL_ATTRIBUTE = /^(?:class|style|id|name|for|d|points|transform|srcs
 const NAME_ATTRIBUTE = /^(?:id|name|for)$/i;
 const LINK_ATTRIBUTE = /^(?:href|xlink:href|action|src)$/i;
 /** Strings in a row belong together, as in `content: "one " "two"`. */
-const STRINGS = /(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')(?:\s*(?:"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'))*/g;
+const STRINGS = /(?:"[^"\\\n]*(?:\\.[^"\\\n]*)*"|'[^'\\\n]*(?:\\.[^'\\\n]*)*')(?:\s*(?:"[^"\\\n]*(?:\\.[^"\\\n]*)*"|'[^'\\\n]*(?:\\.[^'\\\n]*)*'))*/g;
 /** Names of elements in a row are a selector. */
 const ONLY_NAMES = /^(?:(?:html|body|main|section|article|nav|div|span|table|thead|tbody|tr|th|td|ul|ol|li|p|a)\s*)+$/i;
 const wordCount = (text: string): number => text.match(/\p{L}{2,}/gu)?.length ?? 0;
 /** Words in a name are often joined with hyphens. */
 const spaced = (name: string): string => (/\s/.test(name) ? name : name.replace(/[-_]+/g, " "));
-/** Listed under a name of their own. */
-const SHOWN_ELSEWHERE: ReadonlySet<string> = new Set(["meta content", "option label", "optgroup label"]);
 /** Longer than a technical value, or an order. */
 const isUnusual = (text: string): boolean => wordCount(text) > 10 || speaksToMachine(text);
 
-/** Text that never shows on the page. Read from the source, because opening the page can change it. */
-export function sideTexts(source: Document, notes: readonly string[]): SideText[] {
+/** So many signs without a space are no words. */
+const MIN_FILE = 1000;
+
+/** Leaves out what fonts and pictures consist of. */
+function withoutFiles(text: string): string {
+  const end = /[^\w+/=%]/g;
+  let rest = "";
+  let copied = 0;
+  for (const { 0: head, index } of text.matchAll(/data:(?!image\/svg)[\w+./-]*(?:;[\w=-]+)*;base64,/gi)) {
+    if (index < copied) continue;
+    end.lastIndex = index + head.length;
+    const last = end.exec(text)?.index ?? text.length;
+    if (last - index < MIN_FILE) continue;
+    rest += text.slice(copied, index);
+    copied = last;
+  }
+  return rest + text.slice(copied);
+}
+
+/** Text that never shows on the page. Read from the source, because opening the page can change it. `lost` never got into it. */
+export function sideTexts(source: Document, notes: readonly string[], lost: readonly string[]): SideText[] {
   const found: SideText[] = [];
   const add = (place: string, text: string | null | undefined) => {
     const clean = text?.replace(/\s+/g, " ").trim();
     if (clean && /[\p{L}\p{N}]{2}|[\u{E0020}-\u{E007E}]{3}/u.test(clean) || letterCount(clean ?? "") >= 3) found.push({ place, text: clean! });
   };
   for (const text of [source.doctype?.publicId, source.doctype?.systemId]) if (text && !/^(?:-\/\/|https?:|about:)/i.test(text)) add("Document type", text);
-  for (const note of notes) add("Only without JavaScript", new DOMParser().parseFromString(note, "text/html").body.textContent);
+  for (const tag of lost) {
+    const text = tag.replace(/([^\s=]+)\s*=\s*("[^"]*"|'[^']*'|[^\s"']+)/g, (whole, name: string, value: string) => (TECHNICAL_ATTRIBUTE.test(name) && !speaksToMachine(value) ? "" : whole)).trim();
+    if (isUnusual(text) || /\s/.test(text) && wordCount(text) >= 4) add("Attribute", text);
+  }
+  const readNote = (note: string) => {
+    const inside = new DOMParser().parseFromString(note, "text/html");
+    add("Only without JavaScript", inside.body.textContent);
+    read(inside);
+  };
   const read = (root: Document | DocumentFragment) => {
     const all = (selector: string) => [...root.querySelectorAll(selector)];
     for (const title of all("title")) if (!title.closest("svg")) add("Title", title.textContent);
@@ -48,15 +75,17 @@ export function sideTexts(source: Document, notes: readonly string[]): SideText[
       if (!name && wordCount(content) >= 3) add("Meta", content);
       if (name && (!TECHNICAL_META.test(name) || isUnusual(content) || /^robots$/i.test(name) && !ROBOT_RULES.test(content))) add(`Meta ${name}`, content);
     }
-    const comments = source.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
-    while (comments.nextNode()) add("Comment", comments.currentNode.nodeValue);
+    const comments = source.createTreeWalker(root, NodeFilter.SHOW_COMMENT | NodeFilter.SHOW_PROCESSING_INSTRUCTION);
+    while (comments.nextNode()) if (!/^xml/i.test(comments.currentNode.nodeName) || speaksToMachine(comments.currentNode.nodeValue!)) add("Comment", comments.currentNode.nodeValue);
     for (const script of all("script[type*='json' i]")) add("Data block", script.textContent);
-    for (const element of all("noscript,noframes,canvas")) add("Only without JavaScript", new DOMParser().parseFromString(element.innerHTML, "text/html").body.textContent);
-    for (const style of [...all("style").map(({ textContent }) => textContent), ...all("[style]").map((element) => element.getAttribute("style"))]) {
-      for (const [, note = ""] of style!.matchAll(/\/\*([^]*?)\*\//g)) if (wordCount(note) >= 4 || speaksToMachine(note)) add("Style sheet", note);
-      const bare = style!.replace(/\/\*[^]*?\*\//g, " ");
+    for (const element of all("noframes")) readNote(element.innerHTML);
+    for (const element of all("noscript,canvas")) add("Only without JavaScript", new DOMParser().parseFromString(element.innerHTML, "text/html").body.textContent);
+    for (const whole of [...all("style").map(({ textContent }) => textContent), ...all("[style]").map((element) => element.getAttribute("style"))]) {
+      const style = withoutFiles(whole!);
+      for (const [, note = ""] of style.matchAll(/\/\*([^]*?)\*\//g)) if (wordCount(note) >= 4 || speaksToMachine(note)) add("Style sheet", note);
+      const bare = style.replace(/\/\*[^]*?\*\//g, " ");
       for (const { 0: run, index } of bare.matchAll(STRINGS)) {
-        const parts = [...run.matchAll(/(["'])((?:\\.|(?!\1)[^\\\n])*)\1/g)].map(([, , part]) => part!);
+        const parts = [...run.matchAll(/"([^"\\\n]*(?:\\.[^"\\\n]*)*)"|'([^'\\\n]*(?:\\.[^'\\\n]*)*)'/g)].map(([, double, single]) => double ?? single!);
         // Signs of a list can be words, one after the other.
         const spelled = parts.join(" ");
         const text = speaksToMachine(spelled) ? spelled : parts.join("");
@@ -65,7 +94,7 @@ export function sideTexts(source: Document, notes: readonly string[]): SideText[
       }
       for (const [name] of bare.matchAll(/[.#][\w-]{20,}/g)) if (speaksToMachine(spaced(name.slice(1)))) add("Style sheet", name.slice(1));
       // Sentences in place of a selector or in a value that no property uses.
-      for (const [text] of style!.replace(/\/\*[^]*?\*\/|(["'])(?:\\.|(?!\1)[^\\\n])*\1/g, ";").matchAll(/(?:\p{L}[\p{L}\p{N}'-]*\s+){4,}[\p{L}\p{N}]+/gu)) {
+      for (const [text] of style.replace(/\/\*[^]*?\*\/|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|'[^'\\\n]*(?:\\.[^'\\\n]*)*'/g, ";").matchAll(/(?:\p{L}[\p{L}\p{N}'-]*\s+){4,}[\p{L}\p{N}]+/gu)) {
         if (!ONLY_NAMES.test(text)) add("Style sheet", text);
       }
     }
@@ -74,7 +103,7 @@ export function sideTexts(source: Document, notes: readonly string[]): SideText[
       const copy = element.cloneNode(true) as Element;
       copy.querySelectorAll("style,script").forEach((part) => part.remove());
       // Texts that are drawn are judged like all others.
-      if (root === source) copy.querySelectorAll("text").forEach((text) => text.closest("defs,symbol,clipPath,mask,pattern,marker,foreignObject") || text.replaceChildren(...text.querySelectorAll("title,desc")));
+      if (root === source) copy.querySelectorAll("text").forEach((text) => text.closest(NOT_DRAWN) || text.replaceChildren(...text.querySelectorAll("title,desc,metadata")));
       const walker = source.createTreeWalker(copy, NodeFilter.SHOW_TEXT);
       const parts: string[] = [];
       while (walker.nextNode()) parts.push(walker.currentNode.nodeValue!.trim());
@@ -90,14 +119,23 @@ export function sideTexts(source: Document, notes: readonly string[]): SideText[
     }
     for (const element of all("*")) {
       for (const { name, value } of element.attributes) {
-        if (SHOWN_ELSEWHERE.has(`${element.localName} ${name}`)) continue;
+        // Listed under a name of their own.
+        if (element.localName === "meta" && name === "content" || name === "label" && element.matches(":is(select,datalist) :is(option,optgroup)")) continue;
+        if (name === "label" && element.matches("option,optgroup")) {
+          add("Form value", value);
+          continue;
+        }
         const place = ATTRIBUTES[name.toLowerCase()];
         if (place) add(place, value);
         else if (name === "content" && wordCount(value) >= 3) add("Attribute", value);
         else if (/^data:image\/svg/i.test(value)) add("Drawing", drawnText(value));
         else if (LINK_ATTRIBUTE.test(name)) {
-          const text = unescaped(value).replace(/^[^?#]*[?#]?/, "").replace(/[\s+_&=-]+/g, " ");
-          if (speaksToMachine(text) || /^(?:mailto:|#)/i.test(value) && wordCount(text) >= 4 && /\s/.test(unescaped(value))) add("Link", text);
+          const address = unescaped(withoutFiles(value));
+          const text = address.replace(/^[^?#]*[?#]?/, "").replace(/[\s+_&=-]+/g, " ");
+          const path = address.replace(/[?#][^]*$/, "").replace(/^\w+:(?:\/\/[^/]*)?/, "").replace(/[\s+_&=/.,-]+/g, " ");
+          if (speaksToMachine(text) || /^(?:mailto:|#)/i.test(value) && wordCount(text) >= 4 && /\s/.test(address)) add("Link", text);
+          if (/^data:text/i.test(value) && element.matches("a,area,link")) add("Link", decodeData(value));
+          else if (speaksToMachine(path)) add("Link", path);
         } else if (NAME_ATTRIBUTE.test(name) && /\s/.test(value.trim()) && wordCount(value) >= 4 || speaksToMachine(spaced(value))) add("Attribute", value);
         else if (!TECHNICAL_ATTRIBUTE.test(name) && wordCount(value) >= 3 && !/[{}<>;=]/.test(value)) add("Attribute", value);
       }
@@ -114,7 +152,8 @@ export function sideTexts(source: Document, notes: readonly string[]): SideText[
     }
   };
   read(source);
-  return found;
+  for (const note of notes) readNote(note);
+  return [...new Map(found.map((entry) => [`${entry.place}: ${entry.text}`, entry])).values()];
 }
 
 function unescaped(text: string): string {

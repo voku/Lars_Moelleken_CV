@@ -39,6 +39,31 @@ export function showsBack(element: Element, view: Window): boolean {
   return face * volume < 0;
 }
 
+const SETS_APART = ["transform", "translate", "rotate", "scale", "perspective", "filter", "backdropFilter", "clipPath", "maskImage", "maskBorderSource", "offsetPath", "viewTransitionName"] as const;
+
+/** Everything in such an element lies over or under the things beside it as one. */
+function isStack(element: Element, view: Window): boolean {
+  const style = view.getComputedStyle(element);
+  const values = style as unknown as Readonly<Record<string, string | undefined>>;
+  return /fixed|sticky/.test(style.position) || style.zIndex !== "auto" || Number(style.opacity) < 1 || style.mixBlendMode !== "normal" || style.isolation === "isolate" || !/^(?:auto)?$/.test(style.willChange)
+    || !/^(?:none)?$/.test(style.contain) || !/^(?:normal)?$/.test(style.containerType) || !/^(?:visible)?$/.test(style.contentVisibility) || SETS_APART.some((name) => !/^(?:none)?$/.test(values[name] ?? ""))
+    || element.getAnimations().length > 0;
+}
+
+/** True if a rule puts the element below everything else around it, and so below the other one. */
+export function liesBelow(element: Element, other: Element, view: Window): boolean {
+  if (element.getRootNode() !== other.getRootNode()) return false;
+  let stack: Element | null = null;
+  for (let outer: Element | null = element; outer && !outer.contains(other); outer = outer.parentElement) {
+    // Turned in one space, they lie as near as they are moved.
+    if (outer.assignedSlot || outer.parentElement && view.getComputedStyle(outer.parentElement).transformStyle === "preserve-3d") return false;
+    if (isStack(outer, view)) stack = outer;
+  }
+  if (!stack || !view.getComputedStyle(stack).zIndex.startsWith("-") || view.getComputedStyle(stack).position === "static") return false;
+  for (let outer: Element | null = other; outer && !outer.contains(element); outer = outer.parentElement) if (outer.assignedSlot || view.getComputedStyle(outer).zIndex.startsWith("-")) return false;
+  return true;
+}
+
 /** Size of the letters as they are drawn, after all changes of the size of the boxes around them. In pixels. */
 export function drawnSize(element: Element, view: Window): number {
   const size = Number.parseFloat(view.getComputedStyle(element).fontSize) || 0;

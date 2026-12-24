@@ -1,5 +1,5 @@
 import { heightOf, WINDOW } from "./htmlFrame";
-import { around, edgeOf, extentOf, isInWindow, isSolid, partBox, type Page } from "./htmlPage";
+import { around, edgeOf, extentOf, holdsFixed, isInWindow, isSolid, partBox, type Page } from "./htmlPage";
 import type { Box } from "./ink";
 import { parseColor } from "./visibility";
 
@@ -15,6 +15,9 @@ const MIN_TIME = 1000;
 const MIN_SHARE = 0.25;
 /** With less than this part of that, nobody notices that there is a text. */
 const BLINK = 0.3;
+
+/** Changes of these leave the colours of a box as they are. */
+const ONLY_PLACED = /^(?:transform|translate|scale|rotate|opacity|offset\w*|top|right|bottom|left|inset\w*|margin\w*|width|height|border\w*Radius|backgroundPosition\w*)$/;
 
 /** Belongs to every step of an animation, or to nothing one can see. */
 const NOTHING = /^(?:offset|computedOffset|easing|composite|cursor|caretColor)$/;
@@ -38,6 +41,8 @@ export interface Restless {
   readonly element: Element | null;
   /** Part of the time in which it is there. */
   readonly share: number;
+  /** It moves, but keeps its colours. */
+  readonly isSteady: boolean;
 }
 
 export interface Motions {
@@ -160,6 +165,24 @@ function momentsOf({ from, to, steps }: Motion): { readonly moment: number; read
   });
 }
 
+/** What is left of a place after the boxes around it have cut off what stands out of them. Null if that is nothing. */
+function cutBy(page: Page, place: Box, target: Element, part: string | null): Box | null {
+  let { left, top, right, bottom } = place;
+  let { position } = page.style(target, part);
+  for (let outer = part ? target : target.parentElement; outer && outer !== page.doc.body && outer !== page.doc.documentElement; outer = outer.parentElement) {
+    const style = page.style(outer);
+    // Taken out of the page, it can stand outside of boxes that are not the measure for its place.
+    if ((position === "fixed" || position === "absolute" && style.position === "static") && !holdsFixed(outer, page.view)) continue;
+    ({ position } = style);
+    if (outer.namespaceURI === page.doc.body.namespaceURI ? !/^(?:(?:inline-)?(?:block|flex|grid)|flow-root|list-item|table-cell)$/.test(style.display) : outer.localName !== "svg") continue;
+    const area = outer.getBoundingClientRect();
+    const isCut = (overflow: string) => overflow === "hidden" || overflow === "clip" && /^(?:|0px|content-box|padding-box)$/.test(style.getPropertyValue("overflow-clip-margin"));
+    if (isCut(style.overflowX)) [left, right] = [Math.max(left, area.left), Math.min(right, area.right)];
+    if (isCut(style.overflowY)) [top, bottom] = [Math.max(top, area.top), Math.min(bottom, area.bottom)];
+  }
+  return right > left && bottom > top ? { left, top, right, bottom } : null;
+}
+
 /** Stops every animation where it is after half a minute, or at the end of the way. */
 export function stopAnimations(page: Page): Motions {
   const moving = new Map<Element, Turn>();
@@ -168,7 +191,7 @@ export function stopAnimations(page: Page): Motions {
     if (drawing.ownerSVGElement || !drawing.querySelector("animate,animateTransform,animateMotion,set")) continue;
     drawing.pauseAnimations();
     drawing.setCurrentTime(PATIENCE / 1000);
-    restless.push({ box: drawing.getBoundingClientRect(), element: null, share: 1 });
+    restless.push({ box: drawing.getBoundingClientRect(), element: null, share: 1, isSteady: false });
   }
   const motions = page.doc.getAnimations().flatMap((animation) => {
     const motion = stop(page, animation);
@@ -181,9 +204,10 @@ export function stopAnimations(page: Page): Motions {
     const mayReach = !names.every((name) => EDGES.test(name));
     let last: Box | null = null;
     /** Passes on a place, and all between it and the one before if it follows the scrolling. */
-    const pass = (box: Box | null, element: Element | null, share: number) => {
+    const pass = (whole: Box | null, element: Element | null, share: number) => {
+      const box = whole && cutBy(page, whole, target, part);
       // On a long way, a text can be in the window for a small part of it, and be covered just then.
-      if (box) restless.push({ box: room !== null && last ? around([box, last])! : box, element, share: room === null ? share : 1 });
+      if (box) restless.push({ box: room !== null && last ? around([box, last])! : box, element, share: room === null ? share : 1, isSteady: names.every((name) => ONLY_PLACED.test(name)) });
       last = box;
     };
     const looks = new Map<string, number>();

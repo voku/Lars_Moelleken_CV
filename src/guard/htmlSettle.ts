@@ -1,8 +1,8 @@
 import { heightOf, MAX_RIGHT, WINDOW } from "./htmlFrame";
 import { stopAnimations, type Restless } from "./htmlMotion";
 import { atLeast, extentOf, holdsFixed, isSolid, Page, partBox, PARTS, px, windowOf, type Words } from "./htmlPage";
-import { rulesOf } from "./htmlSelectors";
-import { isSlanted, sharesSpace, showsBack, spaceOf } from "./htmlSpace";
+import { inner, rulesOf, selectorsOf } from "./htmlSelectors";
+import { isSlanted, liesBelow, sharesSpace, showsBack, spaceOf } from "./htmlSpace";
 import { overlapShare, type Box } from "./ink";
 import { parseColor } from "./visibility";
 
@@ -109,7 +109,7 @@ export function settle(doc: Document, view: Window): Settled {
     lost, bars, backs, restless,
     isUnsure: isUnsure || hasHighSticker || hasDoubtfulBox
       // Here everything is at its goal at once. A slow change could keep a text out of sight for hours.
-      || rulesOf(doc).some((rule) => rule.constructor.name === "CSSStartingStyleRule"),
+      || rulesOf(doc).some((rule) => rule.constructor.name === "CSSStartingStyleRule" && startsHere(rule as CSSGroupingRule, doc)),
     isAside: (element, line) => wide.some(({ box, left, right }) => (line.left >= right - 1 || line.right <= left + 1) && box.contains(element)),
     // Pages in Hebrew or Arabic go on to the left.
     reach: isShutRight ? { left: 0, right: MAX_RIGHT, end: 0 } : { left: Math.max(back, WINDOW.width - MAX_RIGHT), right: back < 0 ? WINDOW.width : MAX_RIGHT, end: WINDOW.width + on },
@@ -118,6 +118,20 @@ export function settle(doc: Document, view: Window): Settled {
     comesAndGoes: (element) => [...moving].some(([box, { share }]) => share > 0 && share < 1 && box.contains(element)),
     isRare: (element) => [...moving].some(([box, { isRare }]) => isRare && box.contains(element)),
   };
+}
+
+/** True if a rule for the first moment is meant for something that is on the page now. That of a closed menu is not. */
+function startsHere(rule: CSSGroupingRule, doc: Document): boolean {
+  let outer = rule.parentRule;
+  while (outer && !("selectorText" in outer)) outer = outer.parentRule;
+  const selectors = selectorsOf([...outer ? [outer] : [], ...inner(rule.cssRules)]);
+  return selectors.length === 0 || selectors.some((selector) => {
+    try {
+      return doc.querySelector(selector.replace(/::[\w-]+(?:\([^)]*\))?/g, "")) !== null;
+    } catch {
+      return true;
+    }
+  });
 }
 
 /** Something that sticks to an edge of what one scrolls. */
@@ -376,7 +390,7 @@ function holdBars(page: Page, pinned: readonly HTMLElement[], height: number): {
       for (let outer: Element | null = element; outer && !isHeld; outer = outer.parentElement) isHeld = holdsFixed(outer, page.view);
       if (isHeld || !box) continue;
       if (isFull({ top: px(style.top), bottom: px(style.top) + px(style.height) })) page.pin(element, { bottom: "auto", "min-height": `${height}px`, "max-height": "none" }, part);
-      else if (isSolid(style) && !style.zIndex.startsWith("-")) parts.push(box);
+      else if (isSolid(style) && !(style.zIndex.startsWith("-") && page.texts.every((text) => isAbove(page, text, Number(style.zIndex))))) parts.push(box);
     }
   }
   const bars: Bar[] = [];
@@ -388,8 +402,19 @@ function holdBars(page: Page, pinned: readonly HTMLElement[], height: number): {
       continue;
     }
     const layers = [element, ...element.querySelectorAll<HTMLElement>("*")].filter((part) => isFull(part.getBoundingClientRect()));
-    if (/\S/.test(element.textContent!) || layers.length === 0) {
-      isUnsure ||= layers.length === 0 || page.texts.some((text) => !element.contains(text) && page.linesOf(text).some((line) => line.top >= WINDOW.height && line.left < box.right && line.right > box.left));
+    const hasText = /\S/.test(element.textContent!);
+    if (hasText && layers.length > 0 && layers.every((layer) => isEmptyPane(page, layer))) {
+      // Nothing but its smaller parts can cover the page.
+      for (const layer of layers) {
+        for (const part of layer.children as HTMLCollectionOf<HTMLElement>) {
+          const room = layers.includes(part) ? null : extentOf(page, part);
+          if (room) bars.push({ element: part, box: room });
+        }
+      }
+      continue;
+    }
+    if (hasText || layers.length === 0) {
+      isUnsure ||= layers.length === 0 || page.texts.some((text) => !element.contains(text) && !liesBelow(element, text.parentElement!, page.view) && page.linesOf(text).some((line) => line.top >= WINDOW.height && line.left < box.right && line.right > box.left));
       continue;
     }
     page.pin(element, { top: page.style(element).top, bottom: "auto" });
@@ -399,6 +424,20 @@ function holdBars(page: Page, pinned: readonly HTMLElement[], height: number): {
   const covers = [...parts, ...(parts.length > 0 ? bars.map(({ box }) => box) : [])];
   isUnsure ||= parts.length > 0 && page.texts.some((text) => !pinned.some((bar) => bar.contains(text)) && page.linesOf(text).some((line) => isTrapped(line, covers, ...wayOf(line, height))));
   return { bars, isUnsure };
+}
+
+/** True if nothing puts the text as low as this. */
+function isAbove(page: Page, text: Text, zIndex: number): boolean {
+  for (let outer = text.parentElement; outer; outer = outer.parentElement) if (Number(page.style(outer).zIndex) <= zIndex) return false;
+  return true;
+}
+
+/** True if a box shows nothing of its own, and nothing else than what is behind it. */
+function isEmptyPane(page: Page, element: Element): boolean {
+  const { backgroundColor, backgroundImage, borderImageSource, boxShadow, outlineStyle, backdropFilter, mixBlendMode, display, borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth } = page.style(element);
+  return parseColor(backgroundColor)[3] === 0 && [backgroundImage, borderImageSource, boxShadow, outlineStyle, backdropFilter].every((value) => !value || value === "none") && mixBlendMode === "normal"
+    && [borderTopWidth, borderRightWidth, borderBottomWidth, borderLeftWidth].every((width) => px(width) === 0) && !display.includes("list-item") && /^(?:div|section|aside|nav|header|footer|main|article|span|ul|ol)$/.test(element.localName) && !element.shadowRoot
+    && PARTS.every((part) => /^(?:none|normal)$/.test(page.style(element, part).content)) && ![...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && /\S/.test(node.nodeValue!));
 }
 
 /** How far the page is moved up while a line is in the window, at least and at most. */
