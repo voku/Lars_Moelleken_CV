@@ -201,6 +201,7 @@ describe("PDF files", () => {
     ["a page printed again in another order", "missing_parts", {
       pages: [{ content: [["Baker", 700, 0], ["Chef", 680, 0], ["Waiter", 660, 0], ["Waiter", 660, 0.4], ["Chef", 680, 0.4], ["Baker", 700, 0.4]].map(([text, y, shift]) => textAt(60 + Number(shift), Number(y), String(text))).join(" ") }],
     }],
+    ["a word replaced by a foreign letter", "replacements", page(`${textAt(60, 600, "I have")} ${instead("\\376\\377S\\206", textAt(110, 600, "not"))} ${textAt(135, 600, "been convicted")}`)],
     ["a replacement that leaves words out", "replacements", page(`${textAt(60, 600, "Driving licence:")} ${instead("", textAt(150, 600, "none"))}`)],
     ["protection against changes", "protected", { ...page(""), catalog: "/Encrypt << >>" }],
   ])("says that it cannot check %s", async (_, limit, source) => {
@@ -352,7 +353,7 @@ describe("PDF files", () => {
     }],
     ["a small footnote mark", "Diploma in floristry", { pages: [{ content: `${textAt(60, 700, "Diploma")} ${textAt(98, 704, "1", { size: 3.8 })} ${textAt(103, 700, "in floristry")}` }] }],
     ["a very pale large heading", "WATERMARK", { pages: [{ content: `0.88 0.88 0.88 rg ${textAt(60, 400, "WATERMARK", { size: 60 })}` }] }],
-    ["one wrong replacement letter", "Shown", { pages: [{ content: `/Span << /ActualText <FEFF5386> >> BDC ${textAt(60, 700, "Shown")} EMC` }] }],
+    ["one wrong replacement letter for a sign", "Shown *", { pages: [{ content: `${textAt(60, 700, "Shown")} /Span << /ActualText <FEFF5386> >> BDC ${textAt(100, 700, "*")} EMC` }] }],
   ])("reads %s without an alarm", async (_, text, source) => {
     expect(await inspect(pdfFile(source))).toMatchObject({ visibleText: text, hidden: [], limits: [] });
   });

@@ -354,11 +354,11 @@ const isLigature = (text: string, printed: string): boolean => {
   const single = (some: string) => some.replace(/(.)\1+/g, "$1");
   return LIGATURE.test(text) && (!isReadable(printed) || single(text) === single(printed));
 };
-/** One letter of a script without capitals that the printed text does not use. Some programs write it by mistake, for emojis for example. */
-const isForeign = ({ text, printed }: Replacement): boolean => /^\p{Lo}$/u.test(text) && !/\p{Lo}/u.test(printed);
 /** Letters without a name: programs that read the file get something meaningless. */
 const NAMELESS = /[\0\p{Co}\uFFFD]/gu;
 const isReadable = (text: string): boolean => /[\p{L}\p{N}]/u.test(text);
+/** One letter of a script without capitals. Some programs write it by mistake for an emoji or another sign. */
+const isForeign = ({ text, printed }: Replacement): boolean => /^\p{Lo}$/u.test(text) && !isReadable(printed);
 const RIGHT_TO_LEFT = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 /** Some programs write Arabic and Hebrew letters from left to right. Numbers and Latin words among them keep their direction. */
 const reversed = (text: string): string => {
