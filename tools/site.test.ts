@@ -27,10 +27,11 @@ afterAll(async () => {
 });
 
 /** Opens a page of the finished site the way a visitor does, and fails on any error in the browser. */
-async function visit<T>(pathname: string, options: BrowserContextOptions, look: (page: Page) => Promise<T>): Promise<T> {
+async function visit<T>(pathname: string, options: BrowserContextOptions, look: (page: Page) => Promise<T>, prepare?: () => void): Promise<T> {
   const context = await host.page.context().browser()!.newContext(options);
   const problems: string[] = [];
   try {
+    if (prepare) await context.addInitScript(prepare);
     const page = await context.newPage();
     page.on("pageerror", (error) => problems.push(error.message));
     page.on("response", (response) => { if (response.status() >= 400) problems.push(`${response.status()} ${response.url()}`); });
@@ -41,6 +42,12 @@ async function visit<T>(pathname: string, options: BrowserContextOptions, look: 
   } finally {
     await context.close();
   }
+}
+
+interface Tool {
+  readonly name: string;
+  readonly annotations: { readonly readOnlyHint: boolean };
+  readonly execute: (input: object) => unknown;
 }
 
 const PHONE = { viewport: { width: 375, height: 700 } };
@@ -59,15 +66,66 @@ describe.concurrent("the site in a browser", () => {
 
   it.each(PATHS)("%s fits a phone with JavaScript", async (path) => {
     await visit(path, PHONE, async (page) => {
-      await page.locator("#static-cv").waitFor({ state: "detached" });
       await page.locator("#cv-check, #cv-check-tool input").first().waitFor({ state: "attached" });
       expect(await overflow(page)).toBe(0);
     });
   });
 
-  it.each(PATHS.slice(0, 2))("%s passes the CV-Check once it is drawn", async (path) => {
+  it.each(PATHS.slice(0, 2))("%s is the same page with and without JavaScript", async (path) => {
+    const [plain, full] = await Promise.all([false, true].map((javaScriptEnabled) => (
+      visit(path, { javaScriptEnabled }, async (page) => [await page.locator("body").innerText(), await page.locator("a").evaluateAll((links) => links.map((link) => link.getAttribute("href")))])
+    )));
+    expect(full).toEqual(plain);
+  });
+
+  it.each(PATHS.slice(2).flatMap((path) => [375, 768, 1280].map((width) => [path, width] as const)))("%s does not jump when the tool appears, %i pixels wide", async (path, width) => {
+    await visit(path, { viewport: { width, height: 900 } }, async (page) => {
+      await page.locator("#cv-check-tool input").first().waitFor({ state: "attached" });
+      const shift = await page.evaluate(() => new Promise<number>((resolve) => {
+        let sum = 0;
+        new PerformanceObserver((list) => { for (const entry of list.getEntries()) sum += (entry as PerformanceEntry & { value: number }).value; }).observe({ type: "layout-shift", buffered: true });
+        setTimeout(() => resolve(sum), 300);
+      }));
+      expect(shift).toBeLessThan(0.02);
+    });
+  });
+
+  it.each([
+    [PATHS[0]!, "PHP- & Software-Architekt · Agent-Engineering"],
+    [PATHS[1]!, "PHP & Software Architect · Agent Engineering"],
+  ])("%s answers AI assistants in the browser only with what it shows", async (path, role) => {
+    // Stands in for the browser's own interface, which is still switched off in most browsers.
+    const standIn = () => {
+      const tools: Tool[] = [];
+      Object.assign(window, { tools });
+      Object.defineProperty(document, "modelContext", { value: { registerTool: async (tool: Tool) => { tools.push(tool); } } });
+    };
+    await visit(path, {}, async (page) => {
+      await page.waitForFunction(() => (window as unknown as { tools: Tool[] }).tools.length > 0);
+      const names = await page.evaluate(() => (window as unknown as { tools: Tool[] }).tools.map(({ name }) => name));
+      expect(names).toEqual(["get_profile_summary", "list_open_source_projects", "list_core_skills", "get_contact_options", "navigate_section"]);
+      const { answers, shown } = await page.evaluate(async () => {
+        const values = (data: unknown): string[] => (data !== null && typeof data === "object" ? Object.values(data).flatMap(values) : [String(data)]);
+        const { tools } = window as unknown as { tools: Tool[] };
+        return {
+          answers: await Promise.all(tools.filter(({ annotations }) => annotations.readOnlyHint).map(async ({ execute }) => values(await execute({})))),
+          shown: [document.body.innerText, ...[...document.links].map(({ href }) => href), document.querySelector("time")!.dateTime].join("\n").replace(/\s+/g, " "),
+        };
+      });
+      expect(answers[0]!.slice(0, 2)).toEqual(["Lars Moelleken", role]);
+      for (const answer of answers) {
+        expect(answer.length).toBeGreaterThan(3);
+        for (const value of answer) expect(shown).toContain(value);
+      }
+      const go = (section: string) => page.evaluate((id) => (window as unknown as { tools: Tool[] }).tools.at(-1)!.execute({ section: id }), section);
+      expect(await go("skills")).toEqual({ ok: true });
+      expect(await page.evaluate(() => [document.activeElement?.id, scrollY > 0])).toEqual(["skills", true]);
+      expect(await go("salary")).toMatchObject({ ok: false });
+    }, standIn);
+  });
+
+  it.each(PATHS.slice(0, 2))("%s passes the CV-Check", async (path) => {
     const html = await visit(path, {}, async (page) => {
-      await page.locator("#root h1").waitFor();
       // The check loads nothing, so the styles have to be part of the page.
       await page.evaluate(async () => {
         for (const link of document.querySelectorAll<HTMLLinkElement>("link[rel=stylesheet]")) {

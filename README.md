@@ -82,13 +82,19 @@ Push to `main` and the included GitHub Actions workflow (`.github/workflows/depl
 
 ---
 
-## Search Engines
+## Search Engines and AI Assistants
 
-- `src/seo/pages.ts` holds the URLs, titles, descriptions and structured data of all four pages. `en/index.html` is filled from
-  `src/cv2026.ts` at build time, the CV-Check pages from `src/check/CheckPage.tsx`.
-- After changing the CV, set `updated` in `src/cv2026.ts`, `dateModified` in `index.html` and `lastmod` in `public/sitemap.xml`
-  (`lastmod` also changes when only the page does). A test fails if they do not fit together.
-- `node scripts/og-image.mjs` redraws the preview image for shared links.
+- `npm run build` writes all four pages as complete HTML. People, search engines and AI assistants get the same text, with or
+  without JavaScript. Nothing is written only for machines, and a test compares the structured data with the visible page.
+- `src/cv2026.ts` holds the facts of the CV, `src/seo/pages.ts` the addresses, titles, descriptions and structured data. The build
+  also writes `sitemap.xml`.
+- After changing the CV, set `updated` in `src/cv2026.ts`; after changing the CV-Check page, set `CHECK_UPDATED` in
+  `src/seo/pages.ts`. The page, the structured data and the sitemap take the date from there.
+- After a deployment, `tools/indexnow.ts` reports the pages with a new date to Bing and other search engines through
+  [IndexNow](https://www.indexnow.org/). The key in `public/` is meant to be public. Google does not take part.
+- `src/webmcp/profileTools.ts` offers five tools to AI assistants in browsers with [WebMCP](https://github.com/webmachinelearning/webmcp).
+  They only read and scroll the visible page.
+- `node scripts/og-image.mjs` redraws the preview images for shared links.
 - Search engines only read `robots.txt` at the root of a host, so the one in this project has no effect. Submit
   `https://voku.github.io/Lars_Moelleken_CV/sitemap.xml` in Google Search Console and Bing Webmaster Tools.
 
@@ -96,7 +102,7 @@ Push to `main` and the included GitHub Actions workflow (`.github/workflows/depl
 
 | File | Purpose |
 |---|---|
-| `src/cv2026.ts`, `src/App.tsx` | Facts and page of the CV |
+| `src/cv2026.ts`, `src/cv/` | Facts and page of the CV |
 | `src/guard/` | The check itself: PDF, HTML, text, orders to a machine, requirements |
 | `src/check/` | The CV-Check page |
 | `tools/check.ts` | The CV-Check for the command line |

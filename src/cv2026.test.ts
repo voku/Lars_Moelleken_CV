@@ -28,7 +28,7 @@ describe("CV_2026", () => {
   });
 
   it("keeps public profile links while excluding the private phone number", () => {
-    expect(CV_2026.person.x).toBe("https://x.com/suckup_de");
+    expect(CV_2026.person.profiles.map(({ url }) => url)).toContain("https://x.com/suckup_de");
     expect(JSON.stringify(CV_2026)).not.toContain("0177");
   });
 });
