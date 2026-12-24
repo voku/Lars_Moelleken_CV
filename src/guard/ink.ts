@@ -35,6 +35,8 @@ const MIN_FILL = 0.25;
 const CELL = 96;
 /** Nothing readable is stacked deeper than this in one cell. */
 const MAX_PER_CELL = 4_000;
+/** A box over more cells than this is kept on its own. A page can ask for boxes of any size. */
+const MAX_CELLS = 10_000;
 
 const LINEAR = Float64Array.from({ length: 256 }, (_, value) => {
   const s = value / 255;
@@ -167,11 +169,18 @@ export function overlapShare(a: Box, b: Box): number {
   return smaller > 0 ? (width * height) / smaller : 0;
 }
 
+const isLarge = ({ left, top, right, bottom }: Box): boolean => !((right - left + CELL) * (bottom - top + CELL) <= MAX_CELLS * CELL ** 2);
+
 /** Finds boxes near a box without comparing each with all others. */
 export class BoxIndex<T> {
   readonly #cells = new Map<string, { box: Box; value: T }[]>();
+  readonly #large: { box: Box; value: T }[] = [];
 
   add(box: Box, value: T): void {
+    if (isLarge(box)) {
+      if (this.#large.length < MAX_PER_CELL) this.#large.push({ box, value });
+      return;
+    }
     for (const key of this.#keys(box)) {
       const cell = this.#cells.get(key) ?? [];
       if (cell.length >= MAX_PER_CELL) continue;
@@ -182,10 +191,9 @@ export class BoxIndex<T> {
 
   /** Entries that share some area with the box. An entry can come up more than once. */
   *near(box: Box): Generator<{ readonly box: Box; readonly value: T }> {
-    for (const key of this.#keys(box)) {
-      for (const entry of this.#cells.get(key) ?? []) {
-        if (overlapShare(entry.box, box) > 0) yield entry;
-      }
+    const cells = isLarge(box) ? [...this.#cells.values()] : [...this.#keys(box)].map((key) => this.#cells.get(key) ?? []);
+    for (const cell of [this.#large, ...cells]) {
+      for (const entry of cell) if (overlapShare(entry.box, box) > 0) yield entry;
     }
   }
 

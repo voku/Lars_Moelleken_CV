@@ -90,11 +90,14 @@ export function sideTexts(source: Document, notes: readonly string[], lost: read
         const spelled = parts.join(" ");
         const text = speaksToMachine(spelled) ? spelled : parts.join("");
         if (/^data:image\/svg/i.test(text)) add("Drawing", drawnText(text));
+        else if (/^data:[^,\s]*;base64,[\w+/=]*$/i.test(text)) {
+          if (speaksToMachine(text.replace(/[+/_]+/g, " "))) add("Style sheet", text);
+        }
         else if (speaksToMachine(text) || wordCount(text) >= 4 && (parts.length === 1 || /content\s*:\s*$/i.test(bare.slice(Math.max(0, index - 20), index)))) add("Style sheet", text);
       }
       for (const [name] of bare.matchAll(/[.#][\w-]{20,}/g)) if (speaksToMachine(spaced(name.slice(1)))) add("Style sheet", name.slice(1));
       // Sentences in place of a selector or in a value that no property uses.
-      for (const [text] of style.replace(/\/\*[^]*?\*\/|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|'[^'\\\n]*(?:\\.[^'\\\n]*)*'/g, ";").matchAll(/(?:\p{L}[\p{L}\p{N}'-]*\s+){4,}[\p{L}\p{N}]+/gu)) {
+      for (const [text] of style.replace(/\/\*[^]*?\*\/|"[^"\\\n]*(?:\\.[^"\\\n]*)*"|'[^'\\\n]*(?:\\.[^'\\\n]*)*'/g, ";").matchAll(/(?<![\p{L}\p{N}'-])(?:\p{L}[\p{L}\p{N}'-]*\s+){4,}[\p{L}\p{N}]+/gu)) {
         if (!ONLY_NAMES.test(text)) add("Style sheet", text);
       }
     }

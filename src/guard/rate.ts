@@ -43,8 +43,9 @@ export interface Mentions {
 }
 
 /** Joins a line that ends inside a word or a phrase with the next one. A hyphen can belong to the word, so there are two ways. */
-function joinedLines(line: string, next: string | undefined): string[] {
-  const end = next?.trimStart();
+function joinedLines(first: string, next: string | undefined): string[] {
+  // A letter and its accent can be written as two signs.
+  const [line, end] = [first.normalize("NFC"), next?.normalize("NFC").trimStart()];
   if (!end) return [];
   const [, start, hyphen] = /^(.*[\p{L}\p{N}+#])([-\u2010])\s*$/u.exec(line) ?? [];
   if (!start) return [`${line.trimEnd()} ${end}`];

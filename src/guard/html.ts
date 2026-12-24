@@ -29,7 +29,8 @@ const SIDEWAYS = 0.25;
 const EXTERNAL = /url\((?!["']?(?:data:|#))|image-set\(\s*["'](?!data:)/i;
 
 /** Opens the page by the rules for its age. */
-const openQuietly = (source: Document): Promise<Rendered> => withFrame(source.compatMode === "BackCompat", WINDOW, async (doc) => {
+/** `sheets` says for which screens the page asks for rules from other servers. */
+const openQuietly = (source: Document, sheets: readonly string[]): Promise<Rendered> => withFrame(source.compatMode === "BackCompat", WINDOW, async (doc) => {
   // Moved over as it is. Written down and read again, a page can turn into another one.
   doc.replaceChild(doc.importNode(source.documentElement, true), doc.documentElement);
   if (!doc.body) return { text: "", hidden: [], generated: [], limits: [] };
@@ -46,7 +47,8 @@ const openQuietly = (source: Document): Promise<Rendered> => withFrame(source.co
   for (let turn = 0; turn < 4 && doc.getAnimations().some(({ currentTime }) => currentTime === null); turn += 1) {
     await Promise.race([new Promise(requestAnimationFrame), new Promise((resolve) => setTimeout(resolve, 100))]);
   }
-  return readPage(doc, doc.defaultView!);
+  const page = await readPage(doc, doc.defaultView!);
+  return sheets.some((media) => doc.defaultView!.matchMedia(media).matches) ? { ...page, limits: [...page.limits, "external_styles"] } : page;
 });
 
 type Token = "space" | "break" | Passage;
@@ -65,7 +67,8 @@ function readTokens(doc: Document, view: Window): { readonly tokens: Token[]; re
     // The sign of an entry can also be a text of its own.
     const content = part === "::marker" && style.content === "normal" ? view.getComputedStyle(element).listStyleType : style.content;
     if (!content.includes('"')) return;
-    const text = [...content.matchAll(/"((?:\\.|[^"\\])*)"/g)].map(([, piece]) => piece!.replace(/\\a\s?/gi, "\n").replace(/\\(.)/g, "$1")).join("");
+    // The address of a picture is no text.
+    const text = [...content.replace(/\b(?:url|type)\("(?:\\.|[^"\\])*"\)/g, "").matchAll(/"((?:\\.|[^"\\])*)"/g)].map(([, piece]) => piece!.replace(/\\a\s?/gi, "\n").replace(/\\(.)/g, "$1")).join("");
     if (letterCount(text) > 1) generated.add(text.replace(/^\P{L}+/u, "").trim());
     if (text.includes("\n") && keepsBreaks(style)) tokens.push("break");
   };
@@ -476,7 +479,7 @@ function isSqueezed({ text, boxes }: Word, element: Element, view: Window): bool
 }
 
 /** Style sheets for print never change the page on a screen, unless a script turns them on. */
-const isForScreens = (link: Element): boolean => link.hasAttribute("onload") || !/\balternate\b/i.test(link.getAttribute("rel")!) && matchMedia(link.getAttribute("media") ?? "").matches;
+const mediaOf = (link: Element): string[] => (link.hasAttribute("onload") ? ["all"] : /\balternate\b/i.test(link.getAttribute("rel")!) ? [] : [link.getAttribute("media") ?? "all"]);
 
 /** `isXml` is for files that are named as such. */
 export async function inspectHtml(html: string, isXml = false): Promise<Inspection> {
@@ -484,12 +487,12 @@ export async function inspectHtml(html: string, isXml = false): Promise<Inspecti
   const side = sideTexts(source, notes, lost);
   const limits = new Set<LimitId>();
   if (source.querySelector("script:not([type*='json' i])")) limits.add("scripts");
-  if ([...source.querySelectorAll("link[rel~='stylesheet' i]")].some(isForScreens)) limits.add("external_styles");
+  const sheets = [...source.querySelectorAll("link[rel~='stylesheet' i]")].flatMap(mediaOf);
   // Parts of a page can have an inner page of their own, which decides what of them shows.
   if (isUnsure || source.querySelector("template[shadowrootmode]")) limits.add("effects");
   if (disarm(source)) limits.add("effects");
   if (shorten(source)) limits.add("too_many_pages");
-  const page = await openQuietly(source);
+  const page = await openQuietly(source, sheets);
   for (const limit of page.limits) limits.add(limit);
   const isShown = shownIn(page.text);
   const more = page.generated.map((text): SideText => ({ place: "Style sheet", text })).filter(({ text }) => !side.some((entry) => entry.text.includes(text)));

@@ -477,6 +477,9 @@ function gapsOf(glyphs: readonly unknown[]): ReadonlySet<number> {
 
 type Break = "none" | "word" | "line";
 
+/** The most room between two figures of one number, in letter sizes. */
+const MAX_FIGURE_GAP = 0.6;
+
 /** Distance between two letters along the line and beside it, in letter sizes. */
 function gapBetween(from: Placed, to: Placed): { readonly along: number; readonly beside: number } {
   const dx = to.x - (from.x + from.ux * from.advance);
@@ -782,6 +785,17 @@ function patternTexts(list: OperatorList): string[] {
   });
 }
 
+/** Figures that stand so far from the one before them that they are no part of the same number. */
+function farFigures(letters: readonly Letter[]): ReadonlySet<Letter> {
+  const pairs = letters.flatMap((letter, index) => {
+    const before = letters[index - 1];
+    return before?.placed && letter.placed && isDigit(before) && isDigit(letter) ? [{ letter, ...gapBetween(before.placed, letter.placed) }] : [];
+  });
+  const far = pairs.filter(({ along, beside }) => beside > 0.5 || Math.abs(along) > MAX_FIGURE_GAP);
+  // Some numbers are set wide, or from top to bottom.
+  return new Set(pairs.length > 1 && far.length === pairs.length ? [] : far.map(({ letter }) => letter));
+}
+
 /** The marked parts of a page: first those of the page itself, then those of each form or note on it, in the order they start. */
 function drawnParts(list: OperatorList, byOp: ReadonlyMap<number, readonly Letter[]>): DrawnPart[][] {
   const { OPS } = pdfjs;
@@ -812,7 +826,7 @@ function drawnParts(list: OperatorList, byOp: ReadonlyMap<number, readonly Lette
     } else if (fn === OPS.endMarkedContent) open.pop();
     else for (const letter of byOp.get(op) ?? []) for (const { open: around } of levels) for (const letters of around) letters.push(letter);
   });
-  return found.map((parts) => parts.map((part) => ({ ...part, isBullet: isBullet(part.letters) })));
+  return found.map((parts) => parts.map((part) => ({ ...part, isBullet: isBullet(part.letters), isApart: farFigures(part.letters) })));
 }
 
 function hasBrokenPicture(page: PdfPage, list: OperatorList): boolean {

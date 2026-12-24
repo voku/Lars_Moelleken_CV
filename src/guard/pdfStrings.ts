@@ -329,6 +329,8 @@ export interface DrawnPart {
   readonly letters: readonly { text: string }[];
   /** Stands at the start of a line, apart from the text after it, like the sign in front of a list entry. */
   readonly isBullet: boolean;
+  /** Figures that stand apart from the one before them. */
+  readonly isApart: ReadonlySet<{ text: string }>;
 }
 
 interface Replacement {
@@ -389,6 +391,8 @@ function takeNames(text: string, letters: DrawnPart["letters"]): boolean {
 /** Compares each replacement in the drawing commands with the letters printed in its place. */
 export class ReplacementCheck {
   readonly #compared: Replacement[] = [];
+  /** Texts of entries that a mark names, and that say what is printed there. */
+  readonly #settled = new Set<string>();
   readonly #used = new Set<MarkedStream>();
   /** A page has other parts than this search found, or a replacement leaves printed letters out. */
   #isUnclear = false;
@@ -419,6 +423,7 @@ export class ReplacementCheck {
       const printed = printedIn(drawn[index]!);
       const fitting = isNamed ? replacements.find((text) => saysSame(text, printed)) : undefined;
       if (fitting && replacements.length > 1) this.#isUnclear = true;
+      if (fitting) this.#settled.add(fitting);
       for (const text of fitting ? [fitting] : replacements) {
         const isTaken = takeNames(text, letters);
         if (isReadable(text)) this.#compared.push({ text, printed, isTaken });
@@ -444,7 +449,8 @@ export class ReplacementCheck {
     // Without a known place, all that is left is to look for the words anywhere.
     const unused = this.found.streams.filter((stream) => !this.#used.has(stream))
       .flatMap(({ parts }) => parts.flatMap(({ replacements }) => replacements.filter(isReadable)));
-    const loose = [...unused, ...this.found.entries.flatMap(({ key, text }) => (key === "ActualText" ? [text] : []))];
+    const entries = this.found.entries.flatMap(({ key, text }) => (key === "ActualText" ? [text] : []));
+    const loose = [...unused, ...entries.filter((text, index) => !this.#settled.has(text) || entries.indexOf(text) !== index)];
     // A changed number is short, and its digits often stand somewhere else as well.
     const isShortNumber = (text: string) => hasNumber(text) && letterCount(text) <= 6;
     const isPrinted = (text: string) => isShown(text) && (!isShortNumber(text) || visibleText.includes(text));
@@ -462,4 +468,4 @@ export class ReplacementCheck {
   }
 }
 
-const printedIn = ({ letters }: DrawnPart): string => letters.map(({ text }) => text).join("");
+const printedIn = ({ letters, isApart }: DrawnPart): string => letters.map((letter) => `${isApart.has(letter) ? " " : ""}${letter.text}`).join("");

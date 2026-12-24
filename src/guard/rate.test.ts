@@ -73,6 +73,8 @@ describe("findMentions", () => {
     expect(found(text, "Entwickler")).toEqual(["Entwickler"]);
     expect(found(text, "rant, dann")).toEqual(["rant, dann PHP-"]);
     expect(found("Java-\n\nScript", "JavaScript")).toEqual([]);
+    // An accent can be a sign of its own.
+    expect(found("Leitung Bu\u0308-\nro", "B\u00fcro")).toEqual(["Leitung B\u00fcro"]);
   });
 
   it("finds a compound with a number or a sign at the line break", () => {

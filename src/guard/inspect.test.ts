@@ -148,6 +148,15 @@ describe("PDF files", () => {
     expect((await listed("10 years", "3 years")).hidden).toEqual([{ reason: "replaced", text: "10 years" }]);
     expect((await listed("very good", "beginner")).hidden).toEqual([{ reason: "replaced", text: "very good" }]);
     expect(await listed("beginner", "beginner")).toMatchObject({ hidden: [], limits: [] });
+    expect(await listed("1.0", "1.0")).toMatchObject({ hidden: [], limits: [] });
+  });
+
+  it("does not take two figures that stand apart for one number", async () => {
+    const figures = (gap: number) => inspect(pdfFile(page(instead("37", `${textAt(60, 600, "3")} ${textAt(60 + gap, 600, "7")}`))));
+    expect(await figures(6.7)).toMatchObject({ hidden: [], limits: [] });
+    expect((await figures(40)).hidden).toEqual([{ reason: "replaced", text: "37" }]);
+    const wide = instead("2019", [..."2019"].map((figure, index) => textAt(60 + index * 20, 600, figure)).join(" "));
+    expect((await inspect(pdfFile(page(wide)))).hidden).toEqual([]);
   });
 
   it.each<[string, string]>([
@@ -583,6 +592,8 @@ describe("HTML files", () => {
     ["a pane for messages over a long page", `<div style="height:1200px"></div><p>readable</p><div style="position:fixed;inset:0;display:flex;align-items:end;justify-content:end"><b style="background:#222;color:#fff">Saved</b></div>`],
     ["signs behind a long page", `<div style="height:1200px"></div><p>readable</p><div style="position:fixed;inset:0;z-index:-1;background:#fff7ed">*</div>`],
     ["lines from top to bottom", `<style>html{writing-mode:vertical-rl}</style><p>readable</p>`],
+    ["words in a part without a box that makes them small", `<div style="display:contents;transform:scale(.1);scale:.1">readable</div>`],
+    ["a moving box of giant size behind the text", `<style>@keyframes w{to{transform:translateX(1px)}}</style><i style="position:absolute;left:0;top:0;width:9000000px;height:9000000px;z-index:-1;background:#fce7f3;animation:w 9s linear infinite"></i><p>readable</p>`],
     ["a closed menu that fades in", `<style>.m{transition:opacity .3s}.m:popover-open{opacity:1;@starting-style{opacity:0}}</style><p>readable</p><div popover class="m"></div>`],
   ])("has no doubts about %s", async (_, body) => {
     const { visibleText, hidden, limits } = await inspect(page(body));
@@ -694,12 +705,15 @@ describe("HTML files", () => {
   it("reads all of a page with long rules in its text", async () => {
     const rules = Array.from({ length: 30_000 }, (_, index) => `.a${index} { color : red }`).join(" ");
     expect(await inspect(page(`<style>${rules}</style><p>readable</p>`))).toMatchObject({ visibleText: "Robin Example\nJunior florist\nreadable\nLast line", hidden: [], limits: [] });
+    expect((await inspect(page(`<style>.a{background:url(${"A".repeat(300_000)})}</style><p>readable</p>`))).hidden).toEqual([]);
     expect(await inspect(page(`<style>.a{background:url("data:image/png;base64,${"iVBORw0K".repeat(1_250_000)}")}</style><p>readable</p>`))).toMatchObject({ visibleText: "Robin Example\nJunior florist\nreadable\nLast line", hidden: [] });
   });
 
   it("lists words that only a style sheet adds", async () => {
     const { side } = await inspect(page(`<style>li::after{content:": " attr(data-level)}</style><ul><li data-level="fluent">French</li></ul>`));
     expect(side.map(({ text }) => text).join(" ")).toContain("fluent");
+    const dot = "data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==";
+    expect((await inspect(`<!doctype html><style>p::before{content:url("${dot}")}</style><p>Robin Example</p>`)).side).toEqual([]);
   });
 
   it("reads files in XHTML and in the letters they name", async () => {
@@ -797,6 +811,18 @@ describe("HTML files", () => {
     ["lookalikes", `<p>Pyth\u043en</p>`],
   ])("names the limit \"%s\"", async (limit, body) => {
     expect((await inspect(page(body))).limits).toEqual([limit]);
+  });
+
+  it("asks for the size of the checked page and not for that of the window around it", async () => {
+    const sheet = (media: string) => inspect(page(`<link rel="stylesheet" href="https://example.org/style.css" media="${media}">`));
+    const size = host.page.viewportSize()!;
+    await host.page.setViewportSize({ width: 900, height: 600 });
+    try {
+      expect((await sheet("(min-width:1400px)")).limits).toEqual(["external_styles"]);
+      expect((await sheet("(max-width:1000px)")).limits).toEqual([]);
+    } finally {
+      await host.page.setViewportSize(size);
+    }
   });
 
   it("runs no script and loads nothing", async () => {

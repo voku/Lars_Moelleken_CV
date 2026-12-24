@@ -75,7 +75,8 @@ export function drawnSize(element: Element, view: Window): number {
   }
   for (let outer: Element | null = element; outer; outer = outer.parentElement) {
     const { transform, scale, display } = view.getComputedStyle(outer);
-    if (display === "inline") continue;
+    // Without a box of its own, nothing is there to change.
+    if (display === "inline" || display === "contents") continue;
     if (transform !== "none") {
       const { a, b, c, d } = new DOMMatrix(transform);
       by *= Math.sqrt(Math.abs(a * d - b * c));
