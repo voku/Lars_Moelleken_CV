@@ -84,7 +84,7 @@ export function renderEnglishCv(): string {
     "<section><h2>Open source and selected projects</h2>",
     list(projects.map((project) =>
       `<strong>${escapeHtml(project.label.en)}</strong>: ${escapeHtml(project.description.en)}`
-      + ("links" in project ? ` ${project.links.map(link).join(", ")}` : ""))),
+      + ("links" in project && project.links ? ` ${project.links.map(link).join(", ")}` : ""))),
     "</section>",
     "<section><h2>Technologies</h2>",
     list(technologyGroups.map(({ label, technologies }) => escapeHtml(`${label.en}: ${technologies.join(", ")}`))),
