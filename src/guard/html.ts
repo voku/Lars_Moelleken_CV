@@ -1,9 +1,11 @@
-import { markText, MAX_RIGHT, printsOf, WINDOW, type Passage, type Print, type Prints, type Word } from "./htmlPicture";
+import { Drawing, groundOwner, printsOf, type Passage, type Print, type Prints, type Word } from "./htmlPicture";
+import { rulesOf } from "./htmlRules";
+import { FORM_VALUES, MAX_RIGHT, settle, WINDOW, type Settled } from "./htmlSettle";
 import { speaksToMachine } from "./instructions";
 import { BoxIndex, overlapShare, type Box } from "./ink";
 import { letterCount, shownIn } from "./text";
 import type { HiddenReason, HiddenText, Inspection, LimitId, SideText } from "./types";
-import { BLOCK_DISPLAY, hiddenReason, NON_CONTENT, parseColor } from "./visibility";
+import { BLOCK_DISPLAY, hiddenReason, NON_CONTENT } from "./visibility";
 
 /** Nothing is loaded from other servers and no script runs, so a checked page cannot do or report anything. */
 const POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:";
@@ -12,46 +14,62 @@ const MAX_WORDS = 10_000;
 const MAX_ELEMENTS = 20_000;
 /** Nobody scrolls on after this many empty windows. */
 const MAX_EMPTY = 3 * WINDOW.height;
+/** The browser shows a drawing instead of the text in these. */
+const REPLACED = "progress,meter,annotation,annotation-xml";
 /** Letters set closer than this part of their size stand on top of each other. */
 const MIN_ADVANCE = 0.15;
-const FORM_VALUES = "textarea,select,datalist";
-const EXTERNAL = /url\(["']?(?!data:|#)/i;
+/** Room between two texts, as part of the height of the line, that a reader takes for a space. */
+const MIN_ROOM = 0.12;
+const EXTERNAL = /url\((?!["']?(?:data:|#))|image-set\(\s*["'](?!data:)/i;
 
 /** A form lets its fields, and a document its forms and pictures, replace functions of the same name. */
 const isClobbering = (name: string): boolean => name in HTMLFormElement.prototype || name in Document.prototype;
 
+/** Rules of the browser for the whole page that this check takes out. Then a normal tab may show something else. */
+const STEERING = [
+  ["refresh", /url/i], ["content-security-policy", /-src|sandbox/i], ["default-style", /./],
+] as const;
+
 /**
  * Takes out what could reach other servers in spite of the policy (some links do), what shows only without
- * scripts, and names that could mislead this check. Returns true if the page may look different after that.
+ * scripts, and names that could mislead this check. The elements stay, because rules of the page can count them.
+ * Returns true if the page may look different after that.
  */
 function disarm(source: Document): boolean {
-  source.querySelectorAll("script,link,base,meta[http-equiv]").forEach((element) => element.remove());
+  const styles = [...source.querySelectorAll("style")].map(({ textContent }) => textContent).join("\n");
+  let isUnsure = source.querySelector("[autofocus]") !== null && /:focus/.test(styles);
+  source.querySelectorAll("[autofocus]").forEach((element) => element.removeAttribute("autofocus"));
+  for (const meta of source.querySelectorAll("meta[http-equiv]")) {
+    const name = meta.getAttribute("http-equiv")!.trim().toLowerCase();
+    const content = meta.getAttribute("content") ?? "";
+    isUnsure ||= STEERING.some(([rule, isStrict]) => rule === name && isStrict.test(content)) || name === "content-language" && /:lang\(/i.test(styles);
+  }
+  for (const element of source.querySelectorAll("script,link,base,meta,iframe,frame")) {
+    for (const { name } of [...element.attributes]) if (/^(?:src|srcdoc|href|xlink:href|rel|target|http-equiv|type|imagesrcset)$/i.test(name)) element.removeAttribute(name);
+    if (element.localName === "script") {
+      element.setAttribute("type", "text/plain");
+      element.textContent = "";
+    }
+  }
   source.querySelectorAll("noscript,noframes,canvas").forEach((element) => element.replaceChildren());
-  source.querySelectorAll("iframe,frame").forEach((element) => { for (const name of ["src", "srcdoc"]) element.removeAttribute(name); });
   const comments = source.createTreeWalker(source, NodeFilter.SHOW_COMMENT);
   const notes: Node[] = [];
   while (comments.nextNode()) notes.push(comments.currentNode);
   for (const note of notes) note.parentNode!.removeChild(note);
 
-  const styles = [...source.querySelectorAll("style")].map(({ textContent }) => textContent).join("\n");
-  let isUnsure = false;
   for (const element of source.querySelectorAll("*")) {
-    for (const { name, value, namespaceURI } of [...element.attributes]) {
-      // Names that only HTML allows would spoil the picture.
-      if (!namespaceURI && !/^[A-Za-z_][\w.-]*$/.test(name)) element.removeAttribute(name);
+    for (const { name, value } of [...element.attributes]) {
       if (!/^(?:id|name)$/.test(name) || !isClobbering(value) || !/^(?:form|img|iframe|embed|object|input|button|select|textarea|fieldset|output)$/.test(element.localName)) continue;
       element.setAttribute(name, `field-${value}`);
-      isUnsure ||= styles.includes(value);
+      isUnsure ||= styles.includes(value) || /\[\s*(?:id|name)\b/i.test(styles);
     }
-    const isMoving = element.localName === "marquee";
-    isUnsure ||= isMoving;
-    if (isMoving || /[^\w.-]/.test(element.localName)) {
-      // Moving text would stand somewhere else in each drawing. Names such as `<o:p>` come from Word.
-      const plain = source.createElement(isMoving ? "div" : element.localName.replace(/[^\w.-]/g, "-"));
-      for (const { name, value } of element.attributes) plain.setAttribute(name, value);
-      plain.append(...element.childNodes);
-      element.replaceWith(plain);
-    }
+    if (element.localName !== "marquee") continue;
+    // Moving text would stand somewhere else in each drawing.
+    const plain = source.createElement("div");
+    for (const { name, value } of element.attributes) if (/^[A-Za-z_][\w.-]*$/.test(name)) plain.setAttribute(name, value);
+    plain.append(...element.childNodes);
+    element.replaceWith(plain);
+    isUnsure = true;
   }
   return isUnsure;
 }
@@ -111,45 +129,10 @@ async function openQuietly<T>(source: Document, isOld: boolean, use: (doc: Docum
   }
 }
 
-const isNoticeable = ({ clientHeight, clientWidth }: Element): boolean => clientHeight >= 40 && clientWidth >= 100;
-
-/** Shows the page as it looks after all animations, and with the whole content of boxes one can scroll. */
-function settle(doc: Document, view: Window): { readonly wide: ReadonlySet<Element>; readonly isPlain: (element: Element) => boolean } {
-  const calm = doc.createElement("style");
-  // The odd selector is stronger than any rule of the page.
-  calm.textContent = ["", "::before", "::after"].map((part) => `*:not(#a#a#a#a#a)${part}`).join(",")
-    + "{animation-delay:-60s!important;animation-play-state:paused!important;transition:none!important}";
-  doc.documentElement.append(calm);
-  const restless = new Set<Element>();
-  let isTurned = false;
-  const wide = new Set<Element>();
-  for (const element of doc.body.querySelectorAll<HTMLElement>("*")) {
-    const style = view.getComputedStyle(element);
-    if (style.animationName !== "none" && /infinite/.test(style.animationIterationCount) || style.backfaceVisibility === "hidden") restless.add(element);
-    isTurned ||= /matrix3d/.test(style.transform) || /[xy]|\d \d/.test(style.rotate);
-    if (style.contentVisibility === "auto") element.style.setProperty("content-visibility", "visible", "important");
-    const isTall = /auto|scroll/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 1;
-    const isWide = /auto|scroll/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1;
-    if (!isTall && !isWide || !isNoticeable(element) || element.matches(FORM_VALUES)) continue;
-    // A box around it that cuts off its content would now cut off the lines one could scroll to.
-    const frames: HTMLElement[] = [];
-    for (let outer = element.parentElement; outer; outer = outer.parentElement) if (/hidden|clip/.test(view.getComputedStyle(outer).overflow)) frames.push(outer);
-    const box = element.getBoundingClientRect();
-    if (!frames.every((outer) => isNoticeable(outer) && overlapShare(box, outer === doc.body || outer === doc.documentElement ? { left: 0, top: 0, right: WINDOW.width, bottom: WINDOW.height } : outer.getBoundingClientRect()) >= 0.5)) continue;
-    if (isWide) wide.add(element);
-    for (const outer of frames) outer.style.setProperty("overflow", "visible", "important");
-    for (const [name, value] of [["overflow", "visible"], ["max-height", "none"], ...(isTall ? [["height", "auto"]] : [])]) element.style.setProperty(name!, value!, "important");
-  }
-  // The back of a turned card shows in the picture, even if it is set not to.
-  const odd = [...restless].filter((element) => isTurned || view.getComputedStyle(element).backfaceVisibility !== "hidden");
-  return { wide, isPlain: (element) => !odd.some((box) => box.contains(element)) };
-}
-
 type Token = "space" | "break" | Passage;
 
 /** Texts of the page in the order of the file, cut into words. */
-function readTokens(doc: Document): Token[] {
-  const marker = `x-${Math.random().toString(36).slice(2)}`;
+function readTokens(doc: Document, view: Window): Token[] {
   const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   const found: ("space" | "break" | { readonly node: Text; readonly element: Element })[] = [];
   while (walker.nextNode()) {
@@ -159,12 +142,12 @@ function readTokens(doc: Document): Token[] {
       continue;
     }
     const element = node.parentElement;
-    if (!element || element.closest(`${NON_CONTENT},${FORM_VALUES},rp`)) continue;
-    found.push((node as Text).data.trim() ? { node: node as Text, element } : "space");
+    if (!element || element.closest(`${NON_CONTENT},${FORM_VALUES},${REPLACED}`)) continue;
+    const { data } = node as Text;
+    found.push(data.trim() ? { node: node as Text, element } : data.includes("\n") && keepsBreaks(view.getComputedStyle(element)) ? "break" : "space");
   }
   const range = doc.createRange();
-  const passages = found.map((entry) => (typeof entry === "string" ? entry : { ...entry, marker: markText(entry.node, marker) }));
-  return passages.map((entry): Token => {
+  return found.map((entry): Token => {
     if (typeof entry === "string") return entry;
     const words: Word[] = [];
     // Long runs without a space, as in Japanese, are cut as well.
@@ -174,26 +157,14 @@ function readTokens(doc: Document): Token[] {
       const boxes = [...range.getClientRects()].filter(({ width, height }) => width > 0 && height > 0).map(({ left, top, right, bottom }) => ({ left, top, right, bottom }));
       words.push({ text, boxes, start: index });
     }
-    return { marker: entry.marker, element: entry.element, node: entry.node, words };
+    return { ...entry, words };
   });
 }
 
 const REASONS: Readonly<Record<Exclude<Print, "clear">, HiddenReason>> = { none: "no_mark", faint: "low_contrast", cut: "clipped" };
 const hasLetters = ({ text }: Word): boolean => /[\p{L}\p{N}]/u.test(text);
 
-/** Colour of the empty page. */
-function groundOf(doc: Document, view: Window): { readonly color: string; readonly isDark: boolean } {
-  const probe = doc.createElement("div");
-  probe.style.cssText = "background-color:Canvas!important;display:none!important";
-  doc.documentElement.append(probe);
-  const canvas = parseColor(view.getComputedStyle(probe).backgroundColor);
-  probe.remove();
-  const styles = [doc.documentElement, doc.body].map((element) => view.getComputedStyle(element));
-  const own = styles.find(({ backgroundColor, backgroundImage }) => parseColor(backgroundColor)[3] > 0 || backgroundImage !== "none");
-  const top = own ? parseColor(own.backgroundColor) : canvas;
-  const mix = (index: 0 | 1 | 2) => Math.round(top[index] * top[3] + canvas[index] * (1 - top[3]));
-  return { color: `rgb(${mix(0)},${mix(1)},${mix(2)})`, isDark: canvas[0] + canvas[1] + canvas[2] < 384 };
-}
+const keepsBreaks = ({ whiteSpace }: CSSStyleDeclaration): boolean => /^(?:pre|break-spaces)/.test(whiteSpace);
 
 /**
  * Things from other servers, which this check does not load. Nobody knows what they cover or what stands on them.
@@ -201,41 +172,34 @@ function groundOf(doc: Document, view: Window): { readonly color: string; readon
  */
 function unknownBoxes(doc: Document, view: Window): BoxIndex<Element | null> {
   const boxes = new BoxIndex<Element | null>();
+  const isExternal = ({ backgroundImage, maskImage, borderImageSource, content, filter }: CSSStyleDeclaration) => EXTERNAL.test(`${backgroundImage} ${maskImage} ${borderImageSource} ${content} ${filter}`);
+  const owner = groundOwner(doc, view);
+  if (owner && isExternal(view.getComputedStyle(owner))) boxes.add({ left: 0, top: 0, right: 2 * WINDOW.width, bottom: doc.documentElement.scrollHeight }, null);
   for (const element of doc.body.querySelectorAll("*")) {
     const isUnknown = element.matches("iframe,frame,object,embed,video,img:not([src^='data:' i]),image:not([href^='data:' i])")
-      || [null, "::before", "::after"].some((part) => {
-        const style = view.getComputedStyle(element, part);
-        return EXTERNAL.test(`${style.backgroundImage} ${style.maskImage} ${style.borderImageSource} ${style.content} ${style.filter}`);
-      });
-    const isPane = !/^(?:none)?$/.test(view.getComputedStyle(element).backdropFilter);
-    if (!isUnknown && !isPane) continue;
+      || [null, "::before", "::after"].some((part) => isExternal(view.getComputedStyle(element, part)));
+    const isPane = (part: string | null) => !/^(?:none)?$/.test(view.getComputedStyle(element, part).backdropFilter);
+    const isPaneOnText = ["::before", "::after"].some((part) => isPane(part) && !view.getComputedStyle(element, part).zIndex.startsWith("-"));
+    if (!isUnknown && !isPaneOnText && !isPane(null)) continue;
     for (const { left, top, right, bottom, width, height } of element.getClientRects()) {
       // A picture has no size until it is loaded. Laid over the page, it could cover anything.
       const isOpen = isUnknown && Math.min(width, height) < 24 && /absolute|fixed/.test(view.getComputedStyle(element).position);
-      boxes.add(isOpen ? { left, top, right: left + WINDOW.width, bottom: top + WINDOW.height } : { left, top, right, bottom }, isUnknown ? null : element);
+      boxes.add(isOpen ? { left, top, right: left + WINDOW.width, bottom: top + WINDOW.height } : { left, top, right, bottom }, isUnknown || isPaneOnText ? null : element);
     }
   }
   return boxes;
 }
 
-/** Where the readable part of the page ends for a text at this place. */
-function lowerEnd(doc: Document, view: Window, passages: readonly Passage[]): (element: Element) => number {
-  const [root, body] = [doc.documentElement, doc.body].map((element) => view.getComputedStyle(element).overflowY);
-  // The window takes over the setting of the page.
-  const isFixed = /hidden|clip/.test(root === "visible" ? body! : root!);
-  const tops = [...passages.flatMap(({ words }) => words.flatMap(({ boxes }) => boxes)), ...[...doc.body.querySelectorAll("img,svg,video,canvas")].map((element) => element.getBoundingClientRect())]
+/** Where the page ends for a person who scrolls on until there is nothing for a long time. */
+function lowerEnd(doc: Document, passages: readonly Passage[]): number {
+  const boxes = [...passages.flatMap(({ words }) => words.flatMap(({ boxes }) => boxes)), ...[...doc.body.querySelectorAll("img,svg,video,canvas")].map((element) => element.getBoundingClientRect())]
     .map(({ top, bottom }) => ({ top, bottom })).sort((a, b) => a.top - b.top);
   let end: number = WINDOW.height;
-  for (const { top, bottom } of tops) {
+  for (const { top, bottom } of boxes) {
     if (top > end + MAX_EMPTY) break;
     end = Math.max(end, bottom);
   }
-  const pinned = new Set([...doc.body.querySelectorAll("*")].filter((element) => view.getComputedStyle(element).position === "fixed"));
-  return (element) => {
-    if (isFixed) return WINDOW.height;
-    for (let current: Element | null = pinned.size > 0 ? element : null; current; current = current.parentElement) if (pinned.has(current)) return WINDOW.height;
-    return end;
-  };
+  return end;
 }
 
 /**
@@ -243,10 +207,33 @@ function lowerEnd(doc: Document, view: Window, passages: readonly Passage[]): (e
  * capitals and small letters. Writes the page down in a way that means the same by the newer rules.
  */
 function modernize(doc: Document): void {
+  const view = doc.defaultView!;
+  const written: (readonly [HTMLElement, string, string])[] = [];
+  const keep = (element: HTMLElement, ...names: string[]) => { for (const name of names) written.push([element, name, view.getComputedStyle(element).getPropertyValue(name)]); };
+  // Tables take their letters from the page and not from what is around them.
+  for (const table of doc.querySelectorAll("table")) keep(table, "color", "font-size", "font-style", "font-weight", "font-variant", "white-space", "text-align");
+  // A part of a height counts even if nobody said of what.
+  const heights = ["height", "min-height", "max-height"];
+  const isPart = (style: CSSStyleDeclaration) => heights.some((name) => style.getPropertyValue(name).includes("%"));
+  const parts = [...doc.querySelectorAll<HTMLElement>("[style*='%'],[height$='%']")].filter((element) => isPart(element.style) || element.hasAttribute("height"));
+  for (const rule of rulesOf(doc)) if ("selectorText" in rule && isPart((rule as CSSStyleRule).style)) parts.push(...findAll(doc, String(rule.selectorText)));
+  for (const element of new Set(parts)) if (element !== doc.body && element !== doc.documentElement) keep(element, "height");
+
   for (const element of doc.querySelectorAll<HTMLElement>("[style]")) element.setAttribute("style", element.style.cssText);
   for (const element of doc.querySelectorAll("[class],[id]")) for (const name of ["class", "id"]) if (element.hasAttribute(name)) element.setAttribute(name, element.getAttribute(name)!.toLowerCase());
-  for (const rule of rulesOf(doc)) if ("selectorText" in rule) rule.selectorText = String(rule.selectorText).toLowerCase();
+  for (const rule of rulesOf(doc)) {
+    if ("selectorText" in rule) rule.selectorText = String(rule.selectorText).replace(/\[[^\]]*\]|"[^"]*"|[.#](?:\\.|[\w-]|[^\0-\x7f])+/g, (match) => (/^[.#]/.test(match) ? match.toLowerCase() : match));
+  }
   for (const style of doc.querySelectorAll("style")) if (style.sheet) style.textContent = [...style.sheet.cssRules].map(({ cssText }) => cssText).join("\n");
+  for (const [element, name, value] of written) element.style.setProperty(name, value, "important");
+}
+
+function findAll(doc: Document, selector: string): HTMLElement[] {
+  try {
+    return [...doc.querySelectorAll<HTMLElement>(selector)];
+  } catch {
+    return [];
+  }
 }
 
 interface Rendered {
@@ -255,15 +242,56 @@ interface Rendered {
   readonly limits: readonly LimitId[];
 }
 
+/**
+ * Draws the page, and looks at each text without the boxes that lie over it only until one scrolls on. What such a
+ * box covers all the time, at the beginning or at the end of the page, counts as covered.
+ */
+async function lookAt(doc: Document, view: Window, passages: readonly Passage[], { bars, backs }: Settled): Promise<Prints & { readonly isUnsure: boolean }> {
+  const drawing = new Drawing(doc, view, passages, backs);
+  const { isUnsure } = drawing;
+  if (bars.length === 0) return { ...await printsOf(doc, drawing, passages), isUnsure };
+  const way = doc.documentElement.scrollHeight - WINDOW.height;
+  const places = bars.map((bar) => bar.getBoundingClientRect());
+  const isIn = ({ element }: Passage) => bars.some((bar) => bar.contains(element));
+  const meets = (word: Word, by: number) => word.boxes.some((box) => places.some(({ left, right, top, bottom }) => overlapShare(box, { left, right, top: top + by, bottom: bottom + by }) > 0.1));
+  /** True if no scrolling brings the word above or below a box that is in its way. */
+  const isStuck = (word: Word) => word.boxes.some((box) => places.some(({ left, right, top, bottom }) => {
+    const height = box.bottom - box.top;
+    const isAbove = height <= top && Math.max(0, box.bottom - top) <= Math.min(way, box.top);
+    const isBelow = bottom + height <= WINDOW.height && Math.max(0, box.bottom - WINDOW.height) <= Math.min(way, box.top - bottom);
+    return box.right > left && box.left < right && !isAbove && !isBelow;
+  }));
+  const isLate = (word: Word) => !meets(word, 0) && meets(word, way) && isStuck(word);
+  const others = passages.filter((passage) => !isIn(passage));
+  const free = await printsOf(doc, drawing, others, { without: bars });
+  const first = others.filter(({ words }) => words.some((word) => meets(word, 0) && (isStuck(word) || free.printOf(word) !== "clear")));
+  const last = others.filter(({ words }) => words.some(isLate));
+  const start = await printsOf(doc, drawing, [...passages.filter(isIn), ...first]);
+  const end = last.length > 0 ? await printsOf(doc, drawing, last, { shifted: { elements: bars, by: way } }) : null;
+  const known = new Map<Word, Prints>();
+  for (const { words } of passages.filter(isIn)) for (const word of words) known.set(word, start);
+  for (const { words } of first) for (const word of words) if (meets(word, 0)) known.set(word, start);
+  for (const { words } of last) for (const word of words) if (isLate(word)) known.set(word, end!);
+  return {
+    isUnsure,
+    isAstray: free.isAstray || start.isAstray || end?.isAstray === true,
+    isCut: free.isCut || start.isCut,
+    printOf: (word) => (known.get(word) ?? free).printOf(word),
+  };
+}
+
+/** Reasons that depend on what else is on the page. */
+const BY_PICTURE: ReadonlySet<HiddenReason> = new Set(["no_mark", "clipped", "off_canvas", "low_contrast"]);
+
 async function readPage(doc: Document): Promise<Rendered> {
   const view = doc.defaultView;
   if (!view || !doc.body) return { text: "", hidden: [], limits: [] };
   const limits = new Set<LimitId>();
-  const { wide, isPlain } = settle(doc, view);
-  const tokens = readTokens(doc);
+  const settled = settle(doc, view);
+  if (settled.isUnsure) limits.add("effects");
+  const tokens = readTokens(doc, view);
   const passages = tokens.filter((token): token is Passage => typeof token !== "string");
-  const ground = groundOf(doc, view);
-  const endOf = lowerEnd(doc, view, passages);
+  const end = lowerEnd(doc, passages);
   const unknown = unknownBoxes(doc, view);
   const byStyle = new Map<Passage, ReturnType<typeof hiddenReason>>();
   const styleReason = (passage: Passage) => {
@@ -271,8 +299,10 @@ async function readPage(doc: Document): Promise<Rendered> {
     return byStyle.get(passage)!;
   };
 
-  let prints: Prints | null = await printsOf(doc, passages, ground.color, ground.isDark).catch(() => null);
-  if (prints?.isCut) limits.add("too_many_pages");
+  const drawn = await lookAt(doc, view, passages, settled).catch(() => null);
+  let prints: Prints | null = drawn;
+  if (drawn?.isCut) limits.add("too_many_pages");
+  if (drawn?.isUnsure) limits.add("effects");
   if (prints) {
     // If hardly any word shows, the picture is wrong, not the page.
     const count = (list: readonly Passage[]) => list.reduce((sum, { words }) => sum + words.filter((word) => hasLetters(word) && prints!.printOf(word) === "clear").length, 0);
@@ -281,42 +311,52 @@ async function readPage(doc: Document): Promise<Rendered> {
   }
   if (!prints && passages.length > 0) limits.add("effects");
 
-  const judgeWord = (passage: Passage, word: Word): HiddenReason | null => {
+  const reasonOf = (passage: Passage, word: Word): HiddenReason | null => {
     const style = styleReason(passage);
     const named = style === "unsure" ? null : style;
     if (word.boxes.length === 0) return named ?? "not_rendered";
-    const end = endOf(passage.element);
-    if (word.boxes.every(({ left, right, top, bottom }) => right <= 0 || bottom <= 0 || left >= MAX_RIGHT || top >= end)) {
-      if (!word.boxes.some(({ left, top }) => left >= MAX_RIGHT && top < end) || ![...wide].some((box) => box.contains(passage.element))) return "off_canvas";
-      limits.add("effects");
-      return named === "off_canvas" ? null : named;
-    }
+    if (settled.lost.has(passage.node)) return named ?? "off_canvas";
+    if (word.boxes.every(({ left, right, top, bottom }) => right <= 0 || bottom <= 0 || left >= MAX_RIGHT || top >= end)) return "off_canvas";
     if (named === "tiny_font" || isSqueezed(word, view.getComputedStyle(passage.element))) return "tiny_font";
     const print = prints?.printOf(word) ?? null;
-    if (print === null) return named;
+    if (print === "unknown") limits.add("effects");
+    if (print === null || print === "unknown") return named;
     return print === "clear" ? null : named && named !== "off_canvas" ? named : REASONS[print];
   };
+  const judgeWord = (passage: Passage, word: Word): HiddenReason | null => {
+    const reason = reasonOf(passage, word);
+    const { element } = passage;
+    const comesUp = settled.keepsMoving(element) || settled.backs.some((box) => box.contains(element)) || word.boxes.some(({ left }) => settled.isAside(element, left));
+    if (!reason || !BY_PICTURE.has(reason) || !comesUp) return reason;
+    // It may come into view at another moment, or at another place.
+    limits.add("effects");
+    return null;
+  };
 
-  const lines: { readonly block: Element; atom: Element | null; text: string }[] = [];
+  const lines: { readonly block: Element; end: Box | undefined; text: string }[] = [];
   const hidden: HiddenText[] = [];
   let gap: "" | " " | "\n" = "";
-  const write = (element: Element, text: string) => {
-    let atom: Element | null = null;
+  const write = (element: Element, { text, boxes }: Word) => {
     let block: Element = element;
     for (let current: Element | null = element; current; current = current.parentElement) {
-      const { display } = view.getComputedStyle(current);
+      const { display, float } = view.getComputedStyle(current);
       block = current;
-      if (BLOCK_DISPLAY.test(display)) break;
-      if (/^inline-/.test(display)) atom ??= current;
+      // A large first letter beside the text belongs to it.
+      if (BLOCK_DISPLAY.test(display) && !(float === "left" && letterCount(current.textContent!) === 1)) break;
     }
     const last = lines.at(-1);
-    if (last?.block !== block || gap === "\n") lines.push({ block, atom, text });
+    const [first] = boxes;
+    if (last?.block !== block || gap === "\n") lines.push({ block, end: boxes.at(-1), text });
     else {
-      last.text += `${gap || last.atom !== atom ? " " : ""}${text}`;
-      last.atom = atom;
+      // Labels in a row are often kept apart by nothing but room.
+      const isApart = first && last.end && first.top < last.end.bottom && last.end.top < first.bottom && first.left - last.end.right > (first.bottom - first.top) * MIN_ROOM;
+      last.text += `${gap || (isApart ? " " : "")}${text}`;
+      last.end = boxes.at(-1);
     }
     gap = "";
   };
+  const liesOnUnknown = (word: Word, element: Element) =>
+    word.boxes.some((box) => [...unknown.near(box)].some((entry) => !entry.value?.contains(element) && overlapShare(entry.box, box) >= 0.5));
   for (const token of tokens) {
     if (typeof token === "string") {
       if (token === "break") gap = "\n";
@@ -324,33 +364,34 @@ async function readPage(doc: Document): Promise<Rendered> {
       continue;
     }
     const style = view.getComputedStyle(token.element);
-    const keepsBreaks = /^(?:pre|break-spaces)/.test(style.whiteSpace);
+    const isPre = keepsBreaks(style);
     let end = 0;
     let state: HiddenReason | null = null;
     let run = null as { reason: HiddenReason; text: string } | null;
     for (const word of token.words) {
       const between = token.node.data.slice(end, word.start);
-      if (between) gap = gap === "\n" || keepsBreaks && between.includes("\n") ? "\n" : " ";
+      if (between) gap = gap === "\n" || isPre && between.includes("\n") ? "\n" : " ";
       end = word.start + word.text.length;
       // Punctuation belongs to the word before. Thin dots and lines are easily taken for hidden.
       if (hasLetters(word) || word === token.words[0]) state = judgeWord(token, word);
       if (state === null) {
-        write(token.element, word.text);
+        write(token.element, word);
         run = null;
         if (!hasLetters(word)) continue;
-        if (/override/.test(style.unicodeBidi) || !/^(?:none)?$/.test(style.getPropertyValue("-webkit-text-security")) || !isPlain(token.element)
-          || word.boxes.some((box) => [...unknown.near(box)].some((entry) => !entry.value?.contains(token.element) && overlapShare(entry.box, box) >= 0.5))) limits.add("effects");
+        if (/override/.test(style.unicodeBidi) || !/^(?:none)?$/.test(style.getPropertyValue("-webkit-text-security")) || settled.isInSpace(token.element) || liesOnUnknown(word, token.element)) limits.add("effects");
         continue;
       }
+      if (BY_PICTURE.has(state) && liesOnUnknown(word, token.element)) limits.add("effects");
       if (run?.reason === state) run.text += `${between ? " " : ""}${word.text}`;
       else if (hasLetters(word)) hidden.push(run = { reason: state, text: word.text });
     }
-    if (/\s$/.test(token.node.data)) gap ||= " ";
+    const rest = token.node.data.slice(end);
+    if (/\s/.test(rest)) gap = gap === "\n" || isPre && rest.includes("\n") ? "\n" : " ";
   }
   if (rulesOf(doc).some((rule) => /scripting/.test((rule as CSSMediaRule).conditionText ?? ""))) limits.add("effects");
   if (rulesOf(doc).some((rule) => rule instanceof (view as unknown as typeof globalThis).CSSImportRule)) limits.add("external_styles");
   const text = lines.map((line) => line.text.trim()).filter(Boolean).join("\n");
-  if (letterCount(text) < 50 && doc.body.querySelector("img,svg,canvas,object,embed,video,iframe")) limits.add("pictures");
+  if (letterCount(text) < 50 && doc.body.querySelector("img,svg,canvas,object,embed,video,iframe,frame")) limits.add("pictures");
   return { text, hidden, limits: [...limits] };
 }
 
@@ -361,11 +402,6 @@ function isSqueezed({ text, boxes }: Word, { fontSize, letterSpacing }: CSSStyle
   return letters >= 2 && Number.parseFloat(letterSpacing) < size * -0.25 || letters >= 3 && boxes.reduce((sum, { left, right, top, bottom }) => sum + Math.max(right - left, bottom - top > size * 2 ? bottom - top : 0), 0) < letters * size * MIN_ADVANCE;
 }
 
-function rulesOf(doc: Document): CSSRule[] {
-  const inner = (rules: CSSRuleList): CSSRule[] => [...rules].flatMap((rule) => [rule, ...("cssRules" in rule ? inner(rule.cssRules as CSSRuleList) : [])]);
-  return [...doc.styleSheets].flatMap((sheet) => inner(sheet.cssRules));
-}
-
 const ATTRIBUTES: Readonly<Record<string, string>> = {
   alt: "Alternative text", title: "Tooltip", "aria-label": "Label for screen readers",
   "aria-description": "Label for screen readers", placeholder: "Placeholder", value: "Form value",
@@ -373,6 +409,8 @@ const ATTRIBUTES: Readonly<Record<string, string>> = {
 const TECHNICAL_META = /^(?:viewport|theme-color|robots|format-detection|color-scheme|referrer|content-type|content-security-policy|refresh|x-ua-compatible)$/i;
 const ROBOT_RULES = /^(?:[\s,:\d-]|all|none|no|max|index|follow|archive|snippet|translate|image|video|preview|large|standard|sitelinkssearchbox|site|links|search|box|odp|ydir|cache)*$/i;
 const TECHNICAL_ATTRIBUTE = /^(?:class|style|id|name|d|points|transform|srcset|sizes|media|rel|src|href|action|allow|accept|sandbox|content|on.*|xmlns.*|viewbox|values|.*[:@].*)$/i;
+/** Names of elements in a row are a selector. */
+const ONLY_NAMES = /^(?:(?:html|body|main|section|article|nav|div|span|table|thead|tbody|tr|th|td|ul|ol|li|p|a)\s*)+$/i;
 const wordCount = (text: string): number => text.match(/\p{L}{2,}/gu)?.length ?? 0;
 /** Longer than a technical value, or an order. */
 const isUnusual = (text: string): boolean => wordCount(text) > 10 || speaksToMachine(text);
@@ -384,12 +422,14 @@ function sideTexts(source: Document): SideText[] {
     const clean = text?.replace(/\s+/g, " ").trim();
     if (clean && /[\p{L}\p{N}]{2}|[\u{E0020}-\u{E007E}]{3}/u.test(clean) || letterCount(clean ?? "") >= 3) found.push({ place, text: clean! });
   };
+  for (const text of [source.doctype?.publicId, source.doctype?.systemId]) if (text && !/^(?:-\/\/|https?:|about:)/i.test(text)) add("Document type", text);
   const read = (root: Document | DocumentFragment) => {
     const all = (selector: string) => [...root.querySelectorAll(selector)];
     for (const title of all("title")) if (!title.closest("svg")) add("Title", title.textContent);
     for (const meta of all("meta[content]")) {
       const name = meta.getAttribute("name") ?? meta.getAttribute("property") ?? meta.getAttribute("itemprop") ?? meta.getAttribute("http-equiv");
       const content = meta.getAttribute("content")!;
+      if (!name && wordCount(content) >= 3) add("Meta", content);
       if (name && (!TECHNICAL_META.test(name) || isUnusual(content) || /^robots$/i.test(name) && !ROBOT_RULES.test(content))) add(`Meta ${name}`, content);
     }
     const comments = source.createTreeWalker(root, NodeFilter.SHOW_COMMENT);
@@ -400,6 +440,10 @@ function sideTexts(source: Document): SideText[] {
       for (const [, note, , quoted] of style!.matchAll(/\/\*([^]*?)\*\/|(["'])((?:\\.|(?!\2)[^\\\n])*)\2/g)) {
         const text = note ?? quoted ?? "";
         if (wordCount(text) >= 4 || speaksToMachine(text)) add("Style sheet", text);
+      }
+      // Sentences in place of a selector or in a value that no property uses.
+      for (const [text] of style!.replace(/\/\*[^]*?\*\/|(["'])(?:\\.|(?!\1)[^\\\n])*\1/g, ";").matchAll(/(?:\p{L}[\p{L}\p{N}'-]*\s+){4,}[\p{L}\p{N}]+/gu)) {
+        if (!ONLY_NAMES.test(text)) add("Style sheet", text);
       }
     }
     for (const element of all("svg")) {
@@ -412,16 +456,23 @@ function sideTexts(source: Document): SideText[] {
       add("Drawing", parts.filter(Boolean).join(" "));
     }
     for (const element of all("textarea")) add("Form value", element.textContent);
-    for (const element of all("select,datalist")) add("Form value", [...element.querySelectorAll("option")].map((option) => option.getAttribute("label") ?? option.textContent).join(", "));
+    for (const element of all(REPLACED)) add("Alternative text", element.textContent);
+    for (const element of all("select,datalist")) {
+      const labels = [...element.querySelectorAll("option,optgroup")].map((option) => option.getAttribute("label") ?? "");
+      const walker = source.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) labels.push(walker.currentNode.nodeValue!.trim());
+      add("Form value", labels.filter(Boolean).join(", "));
+    }
     for (const element of all("*")) {
       for (const { name, value } of element.attributes) {
         const place = ATTRIBUTES[name.toLowerCase()];
         if (place) add(place, value);
+        else if (name === "content" && element.localName !== "meta" && wordCount(value) >= 3) add("Attribute", value);
         else if (!TECHNICAL_ATTRIBUTE.test(name) && (wordCount(value) >= 3 && !/[{}<>;=]/.test(value) || speaksToMachine(value))) add("Attribute", value);
       }
     }
     for (const element of all("iframe[srcdoc]")) add("Embedded page", element.getAttribute("srcdoc"));
-    for (const element of all("iframe[src^='data:' i],object[data^='data:text' i],embed[src^='data:text' i]")) add("Embedded page", decodeData(element.getAttribute("src") ?? element.getAttribute("data")!));
+    for (const element of all("iframe[src^='data:' i],frame[src^='data:' i],object[data^='data:text' i],embed[src^='data:text' i]")) add("Embedded page", decodeData(element.getAttribute("src") ?? element.getAttribute("data")!));
     for (const element of all("template")) {
       const { content } = element as HTMLTemplateElement;
       add("Template", content.textContent);

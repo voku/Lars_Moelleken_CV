@@ -251,6 +251,28 @@ describe("HTML files", () => {
     ["invisible Unicode letters", `<p>Skills${[...SECRET].map((char) => String.fromCodePoint(0xe0000 + char.codePointAt(0)!)).join("")} here</p>`],
     ["a comment", `<!-- ${SECRET} -->`],
     ["a block for browsers without JavaScript", `<noscript>${SECRET}</noscript>`],
+    ["a drawer beside the window", `<div style="position:fixed;top:0;right:-340px;width:320px;height:100%">${SECRET}</div>`],
+    ["a menu that is pushed out", `<div style="position:fixed;top:0;right:0;width:300px;transform:translateX(100%)">${SECRET}</div>`],
+    ["a rule for the first element", `<style>b:first-child{color:#fff}</style><p>Skills: <b>${SECRET}</b></p>`],
+    ["a rule for the only element", `<style>span:only-child{display:none}</style><p>Skills: <span>${SECRET}</span></p>`],
+    ["a rule for the root of the page", `<style>html:root .m{color:#fff}</style><p class="m">${SECRET}</p>`],
+    ["a rule inside a rule", `<style>:root{& > body{.m{color:#fff}}}</style><p class="m">${SECRET}</p>`],
+    ["a rule for tags in capitals", `<style>.x SECTION{color:#fff}</style><div class="x"><section>${SECRET}</section></div>`],
+    ["a rule for an old attribute", `<style>[align=left]{color:#fff}</style><p align="LEFT">${SECRET}</p>`],
+    ["a rule only for pictures", `<style>.m{color:#fff} svg .m{color:#000}</style><p class="m">${SECRET}</p>`],
+    ["a rule for a tag from Word", `<style>o\\:p{display:none}</style><p><o:p>${SECRET}</o:p></p>`],
+    ["a rule for what follows a script", `<style>script + p{color:#fff}</style><script type="application/ld+json">{}</script><p>${SECRET}</p>`],
+    ["a name that looks like a size", `<style>.x1vh{color:#fff}</style><p class="x1vh">${SECRET}</p>`],
+    ["an animation that starts tomorrow", `<style>@keyframes f{to{opacity:1}}.m{opacity:0;animation:f 1s 99999s forwards}</style><p class="m">${SECRET}</p>`],
+    ["an animation that stands still", `<style>@keyframes f{from{opacity:0}}.m{animation:f 1s both paused}</style><p class="m">${SECRET}</p>`],
+    ["a box around a part one can scroll", `<div style="height:200px;overflow:hidden"><div style="height:180px;overflow:auto"><div style="height:400px">x</div></div><p style="margin-top:60px">${SECRET}</p></div>`],
+    ["a box over a part one can scroll", `<div style="position:relative;height:200px"><div style="height:200px;overflow:auto"><div style="height:230px"></div><p>${SECRET}</p></div><div style="${over}"></div></div>`],
+    ["a bar in its own colour", `<p style="color:#2563eb;text-decoration:line-through #2563eb 12px">${SECRET}</p>${"<p>Flowers and wreaths</p>".repeat(8)}`],
+    ["brackets for old browsers", `<ruby>K<rp>${SECRET}</rp><rt>k</rt></ruby>`],
+    ["a list without entries", `<datalist>${SECRET}</datalist>`],
+    ["the label of an entry", `<select><option label="One">${SECRET}</option></select>`],
+    ["a variable in the style rules", `<style>p{--note: ${SECRET}}</style>`],
+    ["data about the page", `<span itemprop="note" content="${SECRET}"></span>`],
   ])("finds text hidden by %s", async (_, body) => {
     const { visibleText, hidden, side } = await inspect(page(body));
     expect(visibleText).toMatch(/^Robin Example\nJunior florist\n[\s\S]*Last line$/);
@@ -280,6 +302,11 @@ describe("HTML files", () => {
     ["columns", `<div style="columns:2">readable text in columns with many words so it wraps</div>`],
     ["soft hyphens", `<p>rea\u00addable co\u00adoperation</p>`],
     ["Greek signs", `<p>5 µm and Ω readable</p>`],
+    ["a rule for the third element", `<style>.r span:nth-child(3){color:#fff}</style><p class="r">Berlin <span>2019</span> <span>readable</span></p>`],
+    ["words that take turns", `<style>.r span{position:absolute;opacity:0;animation:r 9s infinite}.r span:nth-child(2){animation-delay:3s}@keyframes r{5%,30%{opacity:1}35%,100%{opacity:0}}</style><div class="r" style="height:40px"><span>Developer</span><span>readable</span></div>`],
+    ["both sides of a card", `<style>.f>div{position:absolute;inset:0;backface-visibility:hidden;background:#e0f2fe}</style><div class="f" style="position:relative;height:90px;transform-style:preserve-3d"><div>Front</div><div style="transform:rotateY(180deg)">readable</div></div>`],
+    ["a row of labels one can push", `<div style="width:300px;overflow-x:auto;white-space:nowrap">${"<span>Skill and more</span> ".repeat(5)}readable</div>`],
+    ["how far a bar goes", `<p>readable</p><progress value="9" max="10">90%</progress>`],
   ])("reads %s without an alarm", async (_, body) => {
     const { visibleText, hidden } = await inspect(page(body));
     expect(hidden).toEqual([]);
@@ -289,8 +316,60 @@ describe("HTML files", () => {
   it.each<[string, string]>([
     ["bold and linked words", `<p>readable <b>Senior</b> <i>PHP</i> <a href="#x">Developer</a></p>`],
     ["words in little boxes", `<style>li{display:inline-block;margin-right:12px}</style><ul><li>readable</li><li>Senior</li><li>PHP</li><li>Developer</li></ul>`],
+    ["labels without a space between them", `<style>b{margin-right:6px}</style><p><b>readable</b><b>Senior</b><b>PHP</b><b>Developer</b></p>`],
+    ["words cut into letters, and a large first letter", `<p><span style="float:left;font-size:40px">r</span>eadable <i style="display:inline-block">S</i><i style="display:inline-block">enior</i> <b>P</b>HP Dev<b>eloper</b></p>`],
   ])("keeps %s apart", async (_, body) => {
     expect((await inspect(page(body))).visibleText).toContain("\nreadable Senior PHP Developer\n");
+  });
+
+  const lines = Array.from({ length: 60 }, (_, index) => `<p>Line ${index} of my work</p>`).join("");
+  it.each<[string, string, string?]>([
+    ["a gradient on a body as high as the window", "body{height:100vh;margin:0;color:#fff;background:linear-gradient(#1e3a8a,#7c3aed)}"],
+    ["a gradient on the page", "html{height:100%;background:linear-gradient(#0f172a,#1e293b)}body{color:#fff}"],
+    ["a body that scrolls", "html,body{height:100%;margin:0}html{overflow:hidden}body{overflow:auto}"],
+    ["a body that hides what is too wide", "html,body{height:100%;margin:0;overflow-x:hidden}"],
+    ["a layer behind the page", "body{color:#fff}body::before{content:'';position:fixed;inset:0;z-index:-1;background:#1e3a8a}"],
+    ["a fixed side bar", "aside{position:fixed;top:0;left:0;width:280px;height:100vh;overflow-y:auto;background:#1f2937;color:#fff}", `<aside>${lines}</aside>`],
+    ["a scroll box in a card", ".c{height:300px;background:#fff}.b{height:220px;overflow-y:auto}", `<div class="c"><div class="b">${lines}</div></div><div class="c">Education</div>`],
+    ["a bar at the lower edge", ".b{position:fixed;bottom:0;left:0;right:0;background:#1f2937;color:#fff;padding:12px}body{margin-bottom:60px}", `${lines}<div class="b">Contact</div>`],
+    ["a bar that sticks", ".b{position:sticky;bottom:0;background:#1f2937;color:#fff;padding:12px}", `${lines}<div class="b">Contact</div>`],
+    ["lines that fade in while scrolling", "@keyframes in{from{opacity:0}}p{animation:in linear both;animation-timeline:view();animation-range:entry}"],
+  ])("reads a long page with %s", async (_, style, body = lines) => {
+    const { visibleText, hidden, limits } = await inspect(`<!doctype html><title>CV</title><style>${style}</style>${body}`);
+    expect({ hidden, limits }).toEqual({ hidden: [], limits: [] });
+    expect(visibleText.match(/^Line \d+ of my work$/gm)).toHaveLength(60);
+  });
+
+  it("finds what a bar covers wherever one scrolls", async () => {
+    const bar = `<div style="position:fixed;bottom:0;left:0;right:0;height:60px;background:#fff"></div>`;
+    const { visibleText, hidden } = await inspect(`<!doctype html><title>CV</title>${lines}<p style="margin:0">${SECRET}</p>${bar}`);
+    expect(hidden.map(({ text }) => text)).toContain(SECRET);
+    expect(visibleText).toContain("Line 40 of my work");
+  });
+
+  it("follows the old rules in files without a doctype", async () => {
+    const old = (body: string) => inspect(`<html><title>CV</title><body bgcolor=navy text=white><h1>Robin Example</h1>${body}</body></html>`);
+    expect((await old(`<div style="color:navy"><table><tr><td>Gardener since 1990</table></div>`)).hidden).toEqual([]);
+    expect((await old(`<div style="color:white"><table bgcolor=white><tr><td>${SECRET}</table></div>`)).hidden).toEqual([{ reason: "low_contrast", text: SECRET }]);
+    expect((await old(`<div style="height:0%;overflow:hidden">${SECRET}</div>`)).hidden).toEqual([{ reason: "clipped", text: SECRET }]);
+    expect((await old(`<style>[title="Note"]{color:navy}</style><p title="Note">${SECRET}</p>`)).hidden).toEqual([{ reason: "low_contrast", text: SECRET }]);
+  });
+
+  it("judges a centred page the same in a window with scroll bars", async () => {
+    const other = await openBrowserHost({ showsScrollBars: true });
+    try {
+      const cv = `<!doctype html><title>CV</title><style>main{max-width:800px;margin:auto}h2{text-align:right}</style><main><h2>Robin Example A2</h2>${lines}</main>`;
+      expect(await inspectFile(other, new TextEncoder().encode(cv))).toMatchObject({ hidden: [], limits: [] });
+    } finally {
+      await other.close();
+    }
+  });
+
+  it("leaves pictures and fonts in the file as they are", async () => {
+    // "9vb" would be a size anywhere else.
+    const picture = `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><desc>9vb </desc><rect width='100%25' height='100%25' fill='%23123'/></svg>`;
+    const { hidden, limits } = await inspect(page(`<h2 style="color:#fff;background:url(&quot;${picture.replace(/</g, "%3C").replace(/>/g, "%3E").replace("9vb ", "9vb%20")}&quot;)">readable</h2>`));
+    expect({ hidden, limits }).toEqual({ hidden: [], limits: [] });
   });
 
   it("reads a whole page inside a scroll box, and old files without a doctype", async () => {
@@ -299,7 +378,7 @@ describe("HTML files", () => {
     const { visibleText, hidden, limits } = await inspect(app);
     expect(visibleText).toMatch(/^Robin Example\nProject 0\n[^]*\nProject 59\nFlowers and wreaths$/);
     expect({ hidden, limits }).toEqual({ hidden: [{ reason: "low_contrast", text: SECRET }], limits: [] });
-    const word = `<html xmlns:o="urn:x"><title>CV</title><style>.hide{display:none}</style><body lang=DE><p class=MsoNormal v:shapes="x"><b>Robin Example<o:p></o:p></b></p><p class=hide>${SECRET}</p></body></html>`;
+    const word = `<html xmlns:o="urn:x" xmlns="http://www.w3.org/TR/REC-html40"><title>CV</title><style>.hide{display:none}</style><body lang=DE><p class=MsoNormal v:shapes="x"><b>Robin Example<o:p></o:p></b></p><p class=hide>${SECRET}</p></body></html>`;
     expect(await inspect(word)).toMatchObject({ visibleText: "Robin Example", hidden: [{ reason: "not_rendered", text: SECRET }], limits: [] });
   });
 
@@ -309,6 +388,11 @@ describe("HTML files", () => {
     ["moving text", `<marquee>readable</marquee>`],
     ["reversed letters", `<p style="unicode-bidi:bidi-override;direction:rtl">readable</p>`],
     ["a rule for browsers without scripts", `<style>.m{display:none}@media(scripting:none){.m{display:block}}</style><p class="m">readable</p>`],
+    ["a page that leads to another one", `<meta http-equiv="refresh" content="0;url=other.html"><p>readable</p>`],
+    ["a pane made by a rule", `<style>.m{position:relative}.m::after{content:"";position:absolute;inset:0;backdrop-filter:brightness(9)}</style><p class="m">readable</p>`],
+    ["layers in space", `<div style="transform-style:preserve-3d;position:relative"><div style="position:absolute;inset:0;transform:translateZ(1px)"></div><p>readable</p></div>`],
+    ["white letters on a missing picture", `<div style="background:url(photo.jpg);color:#fff">readable</div>`],
+    ["ten texts in one place", `<div style="position:relative">${"<b style='position:absolute;inset:0;visibility:hidden'>xxxx xxxx</b>".repeat(9)}<p style="margin:0">readable</p></div>`],
   ])("says that it cannot judge %s", async (_, body) => {
     expect((await inspect(page(body))).limits).toContain("effects");
   });
