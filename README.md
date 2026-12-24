@@ -27,7 +27,7 @@ report only the facts above it — see `src/injectionGame/payloads.ts` for the f
 - **Injection lab (`src/lab/`)** – A version of every attack in the catalog, run against real language models with and without its payload, and against
   five ways of building the reader. Shows the recorded prompts and answers, and can run a model in the visitor's own browser.
   How it is measured: [`experiment/README.md`](experiment/README.md).
-- **GitHub Pages deployment** – Static build served via Vite, auto-deployed on every push to `main`.
+- **GitHub Pages deployment** – Static build served via Vite, deployed on every push to `main` once the tests pass.
 
 ---
 
@@ -59,7 +59,7 @@ npm run preview    # preview the production build locally
 
 ## GitHub Pages Deployment
 
-Push to `main` and the included GitHub Actions workflow (`.github/workflows/deploy.yml`) will automatically build and deploy to GitHub Pages.
+Push to `main` and the included GitHub Actions workflow (`.github/workflows/deploy.yml`) builds the site and deploys it to GitHub Pages. It only deploys if the type check, the tests and the replay of the recorded experiment pass.
 
 ---
 
