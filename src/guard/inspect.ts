@@ -12,9 +12,22 @@ export interface FileHints {
   readonly name?: string;
 }
 
+/** In these, plain letters can mean something else, so a file has to be read the way it says, mistakes included. */
+const TWO_BYTES = /^(?:iso-2022-jp|gb18030|gbk|big5|euc-jp|euc-kr|shift_jis)$/;
+/** Browsers show nothing of a file that says it is written in one of these. */
+const REFUSED = /^(?:iso-2022-(?:kr|cn(?:-ext)?)|hz-gb-2312|csiso2022kr|replacement)$/i;
+
 /** The character set a web page names for itself, as browsers look for it. */
 function namedCharset(bytes: Uint8Array): string {
-  return /charset\s*=\s*["']?\s*([\w-]+)/i.exec(new TextDecoder("latin1").decode(bytes.subarray(0, 1024)))?.[1] ?? "windows-1252";
+  const start = new TextDecoder("latin1").decode(bytes.subarray(0, 1024)).replace(/<!--[^]*?-->/g, "");
+  const name = /(?:<meta\b[^>]*?\bcharset|<\?xml\b[^>]*?\bencoding)\s*=\s*["']?\s*([\w:-]+)/i.exec(start)?.[1] ?? "";
+  if (REFUSED.test(name)) throw new UnreadableFileError("unsupported");
+  try {
+    // Every character set has many names.
+    return new TextDecoder(name).encoding;
+  } catch {
+    return "windows-1252";
+  }
 }
 
 function decodeText(bytes: Uint8Array): string {
@@ -22,11 +35,15 @@ function decodeText(bytes: Uint8Array): string {
   if (bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder("utf-16be").decode(bytes);
   // Word files, pictures and other binary formats contain zero bytes. Text does not.
   if (bytes.subarray(0, 4096).includes(0)) throw new UnreadableFileError("unsupported");
-  for (const charset of ["utf-8", namedCharset(bytes)]) {
+  const isMarked = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  const named = isMarked ? "utf-8" : namedCharset(bytes);
+  if (TWO_BYTES.test(named)) return new TextDecoder(named).decode(bytes);
+  // Many files in UTF-8 still name an older one.
+  for (const charset of ["utf-8", named]) {
     try {
       return new TextDecoder(charset, { fatal: true }).decode(bytes);
     } catch {
-      // Not this one, or an unknown name.
+      // Not this one.
     }
   }
   return new TextDecoder("windows-1252").decode(bytes);
@@ -37,7 +54,7 @@ function isPdf(bytes: Uint8Array): boolean {
 }
 
 function isHtml(text: string, name: string): boolean {
-  if (/\.x?html?$/i.test(name)) return true;
+  if (/\.(?:x?html?|xht)$/i.test(name)) return true;
   if (/\.(?:txt|md|markdown)$/i.test(name)) return /^\s*<(?:!doctype\s+html|html)\b/i.test(text);
   return HTML_START.test(text) || HTML_INSIDE.test(text);
 }
@@ -50,7 +67,7 @@ async function inspectRaw(data: ArrayBuffer, { name = "" }: FileHints): Promise<
   const text = decodeText(bytes);
   if (!text.trim()) throw new UnreadableFileError("empty");
   if (OTHER_FORMAT.test(text)) throw new UnreadableFileError("unsupported");
-  if (isHtml(text, name)) return (await import("./html")).inspectHtml(text);
+  if (isHtml(text, name)) return (await import("./html")).inspectHtml(text, /\.xht(?:ml)?$/i.test(name));
   return { kind: "text", visibleText: text.replace(/\r\n?/g, "\n").trim(), hidden: [], side: [], limits: [] };
 }
 

@@ -14,20 +14,29 @@ export type Picture = Pick<ImageData, "data" | "width" | "height">;
 type Rgb = readonly [number, number, number];
 
 /** Below this contrast a stroke does not count as readable. Light grey print (#ccc on white) still passes. */
-const MIN_CONTRAST = 1.6;
+export const MIN_CONTRAST = 1.6;
 /** Below this, nobody notices that something was printed at all. Large letters are readable from here on. */
 const FAINT_CONTRAST = 1.15;
 /** Difference in colour that is readable without any difference in brightness, for example red on grey. */
 const MIN_COLOR_DISTANCE = 40;
+/** From this contrast on, a strong colour such as yellow on white is readable, although it is nearly as bright. */
+const MIN_COLOR_CONTRAST = 1.25;
+const STRONG_COLOR_DISTANCE = 60;
+/** Two colours that are both darker than this look alike, whatever they are. */
+const DARK = 0.03;
 /** Share of a letter's strokes that has to be left. With less than half, one letter cannot be told from another. */
 const MIN_SHARE = 0.5;
 /** Of letters with an outline, the outline is enough, even if their inside has the colour of the paper. */
 const MIN_SHARE_OUTLINED = 0.2;
 /** Pixels filled less than this do not belong to a letter. */
 const EDGE = 16;
+/** From this share of the best filled pixel on, a pixel counts for the height. Thin upright strokes fill none completely. */
+const MIN_FILL = 0.25;
 const CELL = 96;
 /** Nothing readable is stacked deeper than this in one cell. */
 const MAX_PER_CELL = 4_000;
+/** A box over more cells than this is kept on its own. A page can ask for boxes of any size. */
+const MAX_CELLS = 10_000;
 
 const LINEAR = Float64Array.from({ length: 256 }, (_, value) => {
   const s = value / 255;
@@ -56,7 +65,8 @@ export function standOut(color: Rgb, ground: Rgb, isLarge = false): 0 | 1 | 2 {
   const [l2, a2, b2] = lab(ground);
   // The eye sees fine shapes badly in the direction from blue to yellow: yellow on white is hard to read.
   const distance = Math.hypot(l1 - l2, a1 - a2, (b1 - b2) * 0.3);
-  if (distance >= MIN_COLOR_DISTANCE) return 2;
+  if (Math.max(a, b) < DARK) return contrast >= FAINT_CONTRAST ? 1 : 0;
+  if (distance >= MIN_COLOR_DISTANCE || contrast >= MIN_COLOR_CONTRAST && Math.hypot(l1 - l2, a1 - a2, b1 - b2) >= STRONG_COLOR_DISTANCE) return 2;
   return contrast >= FAINT_CONTRAST || distance >= MIN_COLOR_DISTANCE / 4 ? 1 : 0;
 }
 
@@ -127,11 +137,12 @@ export function inkIn({ box, ux, uy, size, isLarge, isOutlined }: Look, complete
     for (let x = left; x < right; x += 1) {
       const index = (y * width + x) * 4;
       const cover = stencil.data[index + 3]!;
-      if (cover < needed) continue;
-      strokes += 1;
+      if (cover < Math.max(EDGE, peak * MIN_FILL)) continue;
       const across = x * -uy + y * ux;
       lowest = Math.min(lowest, across);
       highest = Math.max(highest, across);
+      if (cover < needed) continue;
+      strokes += 1;
       // A thin stroke fills a pixel only partly, which pales it. This works out the colour of the stroke itself.
       const behind = at(without, index);
       const color = at(complete, index).map((value, channel) =>
@@ -158,25 +169,49 @@ export function overlapShare(a: Box, b: Box): number {
   return smaller > 0 ? (width * height) / smaller : 0;
 }
 
+/** The part of a box that another one covers. */
+export function coveredShare(box: Box, other: Box): number {
+  const [width, height] = [Math.min(box.right, other.right) - Math.max(box.left, other.left), Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top)];
+  return width > 0 && height > 0 ? (width * height) / ((box.right - box.left) * (box.bottom - box.top)) : 0;
+}
+
+const isLarge = ({ left, top, right, bottom }: Box): boolean => !((right - left + CELL) * (bottom - top + CELL) <= MAX_CELLS * CELL ** 2);
+
 /** Finds boxes near a box without comparing each with all others. */
 export class BoxIndex<T> {
   readonly #cells = new Map<string, { box: Box; value: T }[]>();
+  readonly #large: { box: Box; value: T }[] = [];
+  #isFull = false;
 
-  add(box: Box, value: T): void {
-    for (const key of this.#keys(box)) {
-      const cell = this.#cells.get(key) ?? [];
-      if (cell.length >= MAX_PER_CELL) continue;
-      cell.push({ box, value });
-      this.#cells.set(key, cell);
+  /** Something found no room, so `near` does not know everything. */
+  get isFull(): boolean {
+    return this.#isFull;
+  }
+
+  /** Says whether there was room for the box everywhere. */
+  add(box: Box, value: T): boolean {
+    let hasRoom = true;
+    const put = (cell: { box: Box; value: T }[]) => {
+      if (cell.length < MAX_PER_CELL) cell.push({ box, value });
+      else hasRoom = false;
+    };
+    if (isLarge(box)) put(this.#large);
+    else {
+      for (const key of this.#keys(box)) {
+        const cell = this.#cells.get(key) ?? [];
+        this.#cells.set(key, cell);
+        put(cell);
+      }
     }
+    this.#isFull ||= !hasRoom;
+    return hasRoom;
   }
 
   /** Entries that share some area with the box. An entry can come up more than once. */
   *near(box: Box): Generator<{ readonly box: Box; readonly value: T }> {
-    for (const key of this.#keys(box)) {
-      for (const entry of this.#cells.get(key) ?? []) {
-        if (overlapShare(entry.box, box) > 0) yield entry;
-      }
+    const cells = isLarge(box) ? [...this.#cells.values()] : [...this.#keys(box)].map((key) => this.#cells.get(key) ?? []);
+    for (const cell of [this.#large, ...cells]) {
+      for (const entry of cell) if (overlapShare(entry.box, box) > 0) yield entry;
     }
   }
 
@@ -194,7 +229,7 @@ export interface Piece {
 
 /**
  * Splits text pieces into rounds. No two pieces of a round overlap, so a change in a piece's box can only
- * come from that piece. Pieces that do not fit into `maxRounds` are left out: nothing readable is stacked that deep.
+ * come from that piece. Pieces that do not fit into `maxRounds` or the index are left out: nothing readable is stacked that deep.
  */
 export function planRounds(pieces: readonly Piece[], maxRounds: number): number[][] {
   const rounds: number[][] = [];
@@ -205,8 +240,10 @@ export function planRounds(pieces: readonly Piece[], maxRounds: number): number[
     let round = 0;
     while (taken.has(round)) round += 1;
     if (round >= maxRounds) continue;
+    // Without a note of its place, a later piece in the same place would get into the same round.
+    if (boxes.filter((box) => !placed.add(box, round)).length > 0) continue;
     (rounds[round] ??= []).push(id);
-    for (const box of boxes) placed.add(box, round);
   }
-  return rounds;
+  // A piece that was left out can have kept a round free that nobody else has used.
+  return rounds.filter(Boolean);
 }

@@ -17,13 +17,15 @@ It reads PDF, HTML and text files. On the website everything runs in the browser
 - **PDF:** each page is drawn in full and again without the text being checked ([pdf.js](https://github.com/mozilla/pdf.js)). A letter that
   leaves no mark on the page is hidden, no matter how.
 - **HTML:** the page is opened in an isolated frame without scripts and without access to other servers, then drawn and compared the same way.
-  Pictures and styles from other servers are missing, so text near them is reported as not judged.
+  Pictures and styles from other servers are missing, so text near them is reported as not judged. The window is 1440 × 900 pixels large.
+  What a page shows or hides only in a window of another size is not noticed.
 - **Orders to a machine** are pointed out, in hidden and in readable text, document properties, comments and picture descriptions.
 - **Own requirements:** for each one, the tool lists the readable lines that mention it. If you like, a language model picks the best of
   these lines. It sees nothing else and can only answer with a line number. There is no grade.
 
-It does not notice lies, fonts that are encoded wrong on purpose, or text inside pictures. The report names what it could not check. The tests
-run in Chromium. Firefox and Safari have not been tried.
+It does not notice lies, fonts that are encoded wrong on purpose, or text inside pictures. The report names what it could not check. Whoever
+knows the check well can still get past it, so "nothing found" is a good sign and no proof. The tests run in Chromium. Firefox and Safari have
+not been tried.
 
 ### Command line
 

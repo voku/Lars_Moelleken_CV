@@ -1,5 +1,5 @@
 import { fileURLToPath } from "node:url";
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type LaunchOptions, type Page } from "playwright";
 import { createServer } from "vite";
 
 /**
@@ -16,16 +16,17 @@ export interface BrowserHost {
 export const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const BASE = "/Lars_Moelleken_CV/";
 
-async function launch(): Promise<Browser> {
+async function launch(options: LaunchOptions): Promise<Browser> {
   try {
-    return await chromium.launch();
+    return await chromium.launch(options);
   } catch (error) {
     // CI images ship Google Chrome but not Playwright's own build.
-    return chromium.launch({ channel: "chrome" }).catch(() => { throw error; });
+    return chromium.launch({ ...options, channel: "chrome" }).catch(() => { throw error; });
   }
 }
 
-export async function openBrowserHost(): Promise<BrowserHost> {
+/** Scroll bars take away room as in an ordinary window on Windows. Without a visible window, browsers leave them out. */
+export async function openBrowserHost({ showsScrollBars = false } = {}): Promise<BrowserHost> {
   const server = await createServer({
     root: ROOT,
     server: { port: 0, host: "127.0.0.1", hmr: false, watch: null },
@@ -36,7 +37,7 @@ export async function openBrowserHost(): Promise<BrowserHost> {
     await server.listen();
     const address = server.httpServer?.address();
     if (!address || typeof address === "string") throw new Error("The local page server did not start.");
-    browser = await launch();
+    browser = await launch(showsScrollBars ? { ignoreDefaultArgs: ["--hide-scrollbars"] } : {});
     const page = await (await browser.newContext()).newPage();
     // Any small text file of this site gives the modules an empty page to work on.
     await page.goto(`http://127.0.0.1:${address.port}${BASE}robots.txt`);
