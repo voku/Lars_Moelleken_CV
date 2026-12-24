@@ -155,8 +155,11 @@ describe("PDF files", () => {
     const figures = (gap: number) => inspect(pdfFile(page(instead("37", `${textAt(60, 600, "3")} ${textAt(60 + gap, 600, "7")}`))));
     expect(await figures(6.7)).toMatchObject({ hidden: [], limits: [] });
     expect((await figures(40)).hidden).toEqual([{ reason: "replaced", text: "37" }]);
-    const wide = instead("2019", [..."2019"].map((figure, index) => textAt(60 + index * 20, 600, figure)).join(" "));
-    expect((await inspect(pdfFile(page(wide)))).hidden).toEqual([]);
+    const placed = (number: string, places: readonly number[]) => inspect(pdfFile(page(instead(number, [...number].map((figure, index) => textAt(places[index]!, 600, figure)).join(" ")))));
+    expect((await placed("2019", [60, 80, 100, 120])).hidden).toEqual([]);
+    // Neither with different gaps nor in the columns of a table.
+    expect((await placed("379", [60, 100, 300])).hidden).toEqual([{ reason: "replaced", text: "379" }]);
+    expect((await placed("379", [60, 160, 260])).hidden).toEqual([{ reason: "replaced", text: "379" }]);
   });
 
   it.each<[string, string]>([

@@ -479,6 +479,8 @@ type Break = "none" | "word" | "line";
 
 /** The most room between two figures of one number, in letter sizes. */
 const MAX_FIGURE_GAP = 0.6;
+/** The same for a number that is set wide. */
+const MAX_WIDE_GAP = 1.5;
 
 /** Distance between two letters along the line and beside it, in letter sizes. */
 function gapBetween(from: Placed, to: Placed): { readonly along: number; readonly beside: number } {
@@ -792,8 +794,10 @@ function farFigures(letters: readonly Letter[]): ReadonlySet<Letter> {
     return before?.placed && letter.placed && isDigit(before) && isDigit(letter) ? [{ letter, ...gapBetween(before.placed, letter.placed) }] : [];
   });
   const far = pairs.filter(({ along, beside }) => beside > 0.5 || Math.abs(along) > MAX_FIGURE_GAP);
-  // Some numbers are set wide, or from top to bottom.
-  return new Set(pairs.length > 1 && far.length === pairs.length ? [] : far.map(({ letter }) => letter));
+  // Some numbers are set wide, or from top to bottom. Then all their gaps are the same, and none is large.
+  const isEven = (gaps: readonly number[]) => Math.max(...gaps) - Math.min(...gaps) < 0.2 && gaps.every((gap) => Math.abs(gap) < MAX_WIDE_GAP);
+  const isWide = pairs.length > 1 && far.length === pairs.length && isEven(pairs.map(({ along }) => along)) && isEven(pairs.map(({ beside }) => beside));
+  return new Set(isWide ? [] : far.map(({ letter }) => letter));
 }
 
 /** The marked parts of a page: first those of the page itself, then those of each form or note on it, in the order they start. */
