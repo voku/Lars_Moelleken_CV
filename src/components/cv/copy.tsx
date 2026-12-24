@@ -9,12 +9,12 @@ const COPY_BY_LOCALE = {
     navigation: {
       label: "Abschnitte des Lebenslaufs",
       items: [
-        { href: "#impact-heading", label: "Engineering Impact", shortLabel: "Impact" },
-        { href: "#experience-heading", label: "Erfahrung", shortLabel: "Erfahrung" },
-        { href: "#open_source", label: "Open Source", shortLabel: "OSS" },
-        { href: "#cv-check", label: "CV-Check", shortLabel: "CV-Check" },
-        { href: "#skills-heading", label: "Skills", shortLabel: "Skills" },
-        { href: "#faq-heading", label: "FAQ & Kontakt", shortLabel: "FAQ" },
+        { href: "#impact-heading", label: "Engineering Impact" },
+        { href: "#experience-heading", label: "Erfahrung" },
+        { href: "#open_source", label: "Open Source" },
+        { href: "#cv-check", label: "CV-Check" },
+        { href: "#skills-heading", label: "Skills" },
+        { href: "#faq-heading", label: "FAQ & Kontakt" },
       ],
     },
     standardFooter: {
@@ -141,12 +141,12 @@ const EN_OVERRIDES: Partial<CvCopy> = {
   navigation: {
     label: "CV sections",
     items: [
-      { href: "#impact-heading", label: "Engineering Impact", shortLabel: "Impact" },
-      { href: "#experience-heading", label: "Experience", shortLabel: "Experience" },
-      { href: "#open_source", label: "Open Source", shortLabel: "OSS" },
-      { href: "#cv-check", label: "CV Check", shortLabel: "CV Check" },
-      { href: "#skills-heading", label: "Skills", shortLabel: "Skills" },
-      { href: "#faq-heading", label: "FAQ & Contact", shortLabel: "FAQ" },
+      { href: "#impact-heading", label: "Engineering Impact" },
+      { href: "#experience-heading", label: "Experience" },
+      { href: "#open_source", label: "Open Source" },
+      { href: "#cv-check", label: "CV Check" },
+      { href: "#skills-heading", label: "Skills" },
+      { href: "#faq-heading", label: "FAQ & Contact" },
     ],
   },
   standardFooter: {

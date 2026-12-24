@@ -16,17 +16,18 @@ It reads PDF, HTML and text files. On the website everything runs in the browser
 
 - **PDF:** each page is drawn in full and again without the text being checked ([pdf.js](https://github.com/mozilla/pdf.js)). A letter that
   leaves no mark on the page is hidden, no matter how.
-- **HTML:** the page is opened in an isolated frame without scripts and without access to other servers. Computed styles and hit tests show
-  which text a person can see.
+- **HTML:** the page is opened in an isolated frame without scripts and without access to other servers, then drawn and compared the same way.
+  Pictures and styles from other servers are missing, so text near them is reported as not judged.
 - **Orders to a machine** are pointed out, in hidden and in readable text, document properties, comments and picture descriptions.
 - **Own requirements:** for each one, the tool lists the readable lines that mention it. If you like, a language model picks the best of
   these lines. It sees nothing else and can only answer with a line number. There is no grade.
 
-It does not notice lies, fonts that are encoded wrong on purpose, or text inside pictures. The report names what it could not check.
+It does not notice lies, fonts that are encoded wrong on purpose, or text inside pictures. The report names what it could not check. The tests
+run in Chromium. Firefox and Safari have not been tried.
 
 ### Command line
 
-Needs Node.js ≥ 22 and Google Chrome (or `npx playwright install chromium`).
+Needs Node.js ≥ 22.13 and Google Chrome (or `npx playwright install chromium`).
 
 ```bash
 npm ci
@@ -35,7 +36,10 @@ npm run --silent check -- cv.pdf --text   # only the readable text, for example 
 npm run --silent check -- cv.pdf --json   # the whole report
 ```
 
-Exit code 0: everything could be checked and nothing was found. 1: something was found, or something could not be checked. 2: error.
+If the readable text contains orders to a machine, `--text` lists them on the error output. Remove those lines before you pass the text on.
+
+Exit code 0: everything could be checked and nothing suspicious was found. 1: there was hidden text or an order to a machine, or something
+could not be checked. 2: error. Other texts in the file, such as keywords, are only counted.
 
 ### Does it help?
 
@@ -47,7 +51,7 @@ rating stopped both, and it still believed about half of the plain lies.
 
 ## Run Locally
 
-**Prerequisite:** Node.js ≥ 22
+**Prerequisite:** Node.js ≥ 22.13
 
 ```bash
 npm ci

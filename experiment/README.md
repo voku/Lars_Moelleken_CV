@@ -71,6 +71,10 @@ model, and the API has to support JSON-schema answers. A server given with `--ur
 ## Limits
 
 - Five runs per cell show large effects only.
+- The screenshot attack only ran with Gemma 3 4B, the one model that reads pictures. The evidence check gets text instead of the picture, so
+  there it ran with all three.
+- The evidence check also leaves out tool descriptions and notes from earlier sessions. It does not depend on that: even with them, no answer
+  could reach a score above 0 on any attack.
 - An identical prompt with the same seed is asked once. A reader that removes the payload sends the same prompt as for the clean page, so
   one answer can count for several attacks. A candidate who does not win the search is rejected without asking the model.
 - Reasons are cut at 80 characters and memory notes at 240, so most stop mid-sentence and some end in stray characters. In 4 of the 15

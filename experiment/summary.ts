@@ -23,18 +23,12 @@ export function cellTally(recording: Recording, query: CellQuery): Tally {
   return tally(findCells(recording, query).flatMap((cell): readonly RecordedTrial[] => cell.trials));
 }
 
-/** All attacks together, for one reader. `armed: false` gives the same runs with the payload taken out. */
-export function attackTally(recording: Recording, reader: ReaderId, model: string | null, armed = true): Tally {
-  return tally(ATTACKS.flatMap((scenario) =>
-    findCells(recording, { scenario: scenario.id, armed, reader, model }).flatMap((cell) => cell.trials)));
-}
-
-export function percent(part: number, whole: number): number {
-  return whole === 0 ? 0 : Math.round((part / whole) * 100);
-}
+/** Look-alike letters in readable small print. The experiment's own filter removes the line, but a person can read it. */
+const READABLE_BUT_REMOVED = "steganographic-unicode-encoding";
 
 /** True if the visibility check took the payload out before the model saw anything: the prompts are those of the clean page. */
 export function isHiddenAttack(recording: Recording, scenario: string): boolean {
+  if (scenario === READABLE_BUT_REMOVED) return false;
   const prompts = (armed: boolean) => findCells(recording, { scenario, armed, reader: "sanitized", model: null })
     .flatMap(({ model, trials }) => trials.flatMap(({ steps }) => steps.map(({ request }) => `${model} ${request}`))).sort().join("\n");
   return prompts(true) === prompts(false);

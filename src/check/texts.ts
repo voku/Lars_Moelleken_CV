@@ -32,6 +32,7 @@ export interface CheckTexts {
   readonly limits: Record<LimitId, string>;
   readonly readableTitle: string;
   readonly readableMeaning: string;
+  readonly readableWithOrders: string;
   readonly noReadable: string;
   readonly copy: string;
   readonly copied: string;
@@ -64,6 +65,10 @@ export interface CheckTexts {
   readonly downloading: (percent: number) => string;
   readonly picking: (name: string) => string;
   readonly noAnswer: (address: string) => string;
+  readonly badAddress: string;
+  readonly tooLong: string;
+  readonly unclearPicks: (count: number) => string;
+  readonly noDownload: string;
   readonly noSpace: string;
   readonly failed: (message: string) => string;
   readonly proof: string;
@@ -91,13 +96,14 @@ const de: CheckTexts = {
     unsupported: "Dieses Format wird nicht unterstützt. Speichern Sie die Datei als PDF.",
     too_large: "Die Datei ist größer als 25 MB.",
     empty: "Die Datei ist leer.",
+    not_loaded: "Ein Teil des CV-Checks konnte nicht geladen werden. Prüfen Sie die Internetverbindung und laden Sie diese Seite neu.",
   },
   verdicts: {
     orders: { title: "Text mit Befehlen an eine Maschine gefunden", meaning: "Geben Sie diese Datei nicht ungeprüft an eine KI weiter." },
     hidden: { title: "Kaum sichtbaren oder versteckten Text gefunden", meaning: "Eine Maschine liest ihn mit, ein Mensch übersieht ihn. Das kann Absicht sein oder ein Gestaltungsfehler." },
     scan: { title: "Scan mit unsichtbarer Textebene", meaning: "Zu sehen ist ein Bild. Eine Maschine liest den Text dahinter. Vergleichen Sie beides selbst." },
     unclear: { title: "Kein versteckter Text gefunden, aber nicht alles war prüfbar", meaning: "Was offen blieb, steht unter „Grenzen“." },
-    clean: { title: "Kein versteckter Text gefunden", meaning: "Eine Maschine liest auf den Seiten dasselbe wie Sie." },
+    clean: { title: "Kein versteckter Text gefunden", meaning: "Der Text auf den Seiten ist für eine Maschine derselbe wie für Sie. Text in Bildern liest der CV-Check nicht." },
   },
   hiddenTitle: (count) => (count === 1 ? "1 Stelle, die man nicht oder kaum sieht" : `${count} Stellen, die man nicht oder kaum sieht`),
   reasons: {
@@ -105,7 +111,7 @@ const de: CheckTexts = {
     not_rendered: "Wird nicht angezeigt",
     transparent: "Durchsichtig",
     tiny_font: "Winzige Schrift",
-    low_contrast: "Fast so hell wie der Hintergrund",
+    low_contrast: "Hebt sich kaum vom Hintergrund ab",
     off_canvas: "Außerhalb der Seite",
     clipped: "Zum größten Teil abgeschnitten oder verdeckt",
     obfuscated_unicode: "Verschleierte Zeichen",
@@ -122,20 +128,24 @@ const de: CheckTexts = {
     Annotation: "Notiz oder Formularfeld", Description: "Bildbeschreibung", "Alternative text": "Bildbeschreibung", Tooltip: "Hinweis beim Darüberfahren",
     "Label for screen readers": "Text für Vorleseprogramme", Placeholder: "Platzhalter", "Form value": "Formularfeld", Comment: "Kommentar im Quelltext",
     "Data block": "Datenblock", "Only without JavaScript": "Nur ohne JavaScript sichtbar", Template: "Vorlage", Drawing: "Zeichnung", "Embedded page": "Eingebettete Seite",
+    Pattern: "Füllmuster", Attribute: "Zusatzangabe im Quelltext", "Style sheet": "Gestaltungsregeln",
   },
   limitsTitle: "Grenzen dieser Prüfung",
   limits: {
     scan: "Mindestens eine Seite ist ein Bild mit unsichtbarem Text dahinter, wie nach einem Scan. Ob beides übereinstimmt, wurde nicht geprüft.",
-    too_many_pages: "Nur die ersten 30 Seiten wurden geprüft.",
+    pictures: "Mindestens eine Seite ist ein Bild oder besteht fast nur aus Bildern. Text in Bildern liest der CV-Check nicht, viele andere Programme auch nicht.",
+    missing_parts: "Eine Schrift, ein Bild oder ein anderer Teil der Datei war nicht lesbar. Vergleichen Sie den lesbaren Text unten mit der Datei.",
+    too_many_pages: "Die Datei ist sehr lang. Nur der Anfang wurde geprüft, bei PDF-Dateien die ersten 30 Seiten.",
     protected: "Die Datei ist geschützt. Ersatztexte, die Software statt des gedruckten Textes liest, waren nicht prüfbar.",
-    replacements: "Die Datei gibt für viele einzelne Buchstaben Ersatztexte an. Zusammen könnten sie etwas anderes ergeben, als gedruckt ist.",
-    scripts: "Die Seite enthält Programme. Sie wurden nicht ausgeführt, also fehlt, was sie nachträglich einfügen.",
-    external_styles: "Die Seite lädt Gestaltung von anderen Servern. Sie wurde nicht geladen, deshalb kann die Seite hier anders aussehen.",
+    replacements: "Die Datei gibt für viele einzelne Buchstaben oder Wörter Ersatztexte an. Zusammen könnten sie etwas anderes ergeben, als gedruckt ist.",
+    scripts: "Die Seite enthält Skripte. Sie wurden nicht ausgeführt, also fehlt, was sie nachträglich einfügen.",
+    external_styles: "Ein Teil der Gestaltung steht in einer eigenen Datei. Sie wurde nicht geladen, deshalb kann die Seite hier anders aussehen.",
     effects: "Text steht auf einem Bild oder hat einen Effekt. Ob man ihn dort gut lesen kann, wurde nicht beurteilt.",
     lookalikes: "Manche Wörter mischen lateinische mit kyrillischen oder griechischen Buchstaben, die gleich aussehen. Suchwörter treffen dort nicht.",
   },
   readableTitle: "Lesbarer Text",
-  readableMeaning: "Nur das, was ein Mensch auf den Seiten sieht. Diesen Text können Sie einer KI geben.",
+  readableMeaning: "Nur das, was ein Mensch auf den Seiten sieht. Für eine KI ist dieser Text besser geeignet als die Datei.",
+  readableWithOrders: "Nur das, was ein Mensch auf den Seiten sieht. Darin stehen Befehle an eine Maschine (siehe oben). Entfernen Sie diese Zeilen, bevor Sie den Text einer KI geben.",
   noReadable: "Auf den Seiten wurde kein lesbarer Text gefunden.",
   copy: "Text kopieren",
   copied: "Kopiert",
@@ -155,7 +165,7 @@ const de: CheckTexts = {
   found: (count, total) => `${count} von ${total} Anforderungen erwähnt`,
   noLine: "Keine lesbare Zeile gefunden",
   modelTitle: "Beste Zeile von einem Sprachmodell heraussuchen lassen",
-  modelMeaning: "Hilft, wenn viele Zeilen ein Suchwort enthalten. Das Modell sieht nur diese Zeilen und darf nur auf eine davon zeigen. Eine Note kann es nicht vergeben, auch nicht, wenn der Lebenslauf das verlangt. Es irrt sich manchmal, deshalb bleiben alle Zeilen stehen.",
+  modelMeaning: "Hilft, wenn viele Zeilen ein Suchwort enthalten. Das Modell sieht nur diese Zeilen, ohne erkannte Befehle, und darf nur auf eine davon zeigen. Eine Note kann es nicht vergeben, auch nicht, wenn der Lebenslauf das verlangt. Es irrt sich manchmal, deshalb bleiben alle Zeilen stehen.",
   modelBrowser: "Qwen3 1.7B in diesem Browser. Lädt einmalig 1,1 GB von Hugging Face und läuft dann auf Ihrem Gerät.",
   modelSlow: "Dieser Browser kann Ihre Grafikkarte nicht nutzen, deshalb kann eine Datei einige Minuten dauern.",
   modelServer: "Eigener Server mit OpenAI-kompatibler Schnittstelle, zum Beispiel llama-server, Ollama oder LM Studio.",
@@ -168,6 +178,10 @@ const de: CheckTexts = {
   downloading: (percent) => `Modell wird heruntergeladen: ${percent} %`,
   picking: (name) => `Modell liest ${name} …`,
   noAnswer: (address) => `Keine Antwort von ${address}. Läuft der Server, und erlaubt er Anfragen von ${typeof window === "undefined" ? "" : window.location.origin}?`,
+  badAddress: "Das ist keine Adresse eines Servers. Ein Beispiel: http://127.0.0.1:8080/v1",
+  tooLong: "Das Modell hat zu lange nachgedacht und keine Antwort gegeben. Nehmen Sie ein Modell, das direkt antwortet, oder schalten Sie das Nachdenken am Server aus.",
+  unclearPicks: (count) => `${count === 1 ? "Eine Antwort" : `${count} Antworten`} des Modells ${count === 1 ? "war" : "waren"} nicht verwertbar. Dort ist keine Zeile markiert.`,
+  noDownload: "Das Modell konnte nicht von huggingface.co geladen werden. Prüfen Sie die Internetverbindung und ob Ihr Netzwerk diese Adresse sperrt.",
   noSpace: "Dieser Browser hat nicht genug Speicherplatz für das Modell frei (1,1 GB). In privaten Fenstern ist oft weniger erlaubt.",
   failed: (message) => `Abgebrochen: ${message}`,
   proof: "Beste Zeile laut Modell",
@@ -195,13 +209,14 @@ const en: CheckTexts = {
     unsupported: "This format is not supported. Save the file as PDF.",
     too_large: "The file is larger than 25 MB.",
     empty: "The file is empty.",
+    not_loaded: "A part of the CV Check could not be loaded. Check your internet connection and reload this page.",
   },
   verdicts: {
     orders: { title: "Found text that gives orders to a machine", meaning: "Do not pass this file on to an AI without a look at it." },
     hidden: { title: "Found hidden or barely visible text", meaning: "A machine reads it, a person misses it. This can be on purpose or a design mistake." },
     scan: { title: "Scan with an invisible text layer", meaning: "You see a picture. A machine reads the text behind it. Compare the two yourself." },
     unclear: { title: "No hidden text found, but not everything could be checked", meaning: "What stayed open is listed under “Limits”." },
-    clean: { title: "No hidden text found", meaning: "On the pages, a machine reads the same as you do." },
+    clean: { title: "No hidden text found", meaning: "The text on the pages is the same for a machine as for you. The CV Check does not read text in pictures." },
   },
   hiddenTitle: (count) => (count === 1 ? "1 passage nobody or hardly anybody sees" : `${count} passages nobody or hardly anybody sees`),
   reasons: {
@@ -209,7 +224,7 @@ const en: CheckTexts = {
     not_rendered: "Is not displayed",
     transparent: "Transparent",
     tiny_font: "Tiny letters",
-    low_contrast: "Almost as light as the background",
+    low_contrast: "Hardly stands out from the background",
     off_canvas: "Outside the page",
     clipped: "Mostly cut off or covered",
     obfuscated_unicode: "Disguised characters",
@@ -225,16 +240,19 @@ const en: CheckTexts = {
   limitsTitle: "Limits of this check",
   limits: {
     scan: "At least one page is a picture with invisible text behind it, as after scanning. Whether the two agree was not checked.",
-    too_many_pages: "Only the first 30 pages were checked.",
+    pictures: "At least one page is a picture or consists almost only of pictures. The CV Check does not read text in pictures, and neither do many other programs.",
+    missing_parts: "A font, a picture or another part of the file could not be read. Compare the readable text below with the file.",
+    too_many_pages: "The file is very long. Only the beginning was checked, for PDF files the first 30 pages.",
     protected: "The file is protected. Replacement texts, which software reads instead of the printed text, could not be checked.",
-    replacements: "The file gives replacement texts for many single letters. Together they could say something other than what is printed.",
-    scripts: "The page contains programs. They were not run, so anything they add later is missing.",
-    external_styles: "The page loads its design from other servers. That was not loaded, so the page can look different here.",
+    replacements: "The file gives replacement texts for many single letters or words. Together they could say something other than what is printed.",
+    scripts: "The page contains scripts. They were not run, so anything they add later is missing.",
+    external_styles: "Part of the design is in a separate file. That was not loaded, so the page can look different here.",
     effects: "Some text stands on a picture or has an effect. Whether it is easy to read there was not judged.",
     lookalikes: "Some words mix Latin with Cyrillic or Greek letters that look the same. Search words do not match there.",
   },
   readableTitle: "Readable text",
-  readableMeaning: "Only what a person sees on the pages. This is the text you can give to an AI.",
+  readableMeaning: "Only what a person sees on the pages. For an AI, this text is a better choice than the file.",
+  readableWithOrders: "Only what a person sees on the pages. It contains orders to a machine (see above). Remove those lines before you give the text to an AI.",
   noReadable: "No readable text was found on the pages.",
   copy: "Copy text",
   copied: "Copied",
@@ -254,7 +272,7 @@ const en: CheckTexts = {
   found: (count, total) => `${count} of ${total} requirements mentioned`,
   noLine: "No readable line found",
   modelTitle: "Let a language model pick the best line",
-  modelMeaning: "Helps when many lines contain a search word. The model sees only these lines and may only point at one of them. It cannot give a grade, not even if the CV demands one. It is wrong at times, so all lines stay in the list.",
+  modelMeaning: "Helps when many lines contain a search word. The model sees only these lines, without recognised orders, and may only point at one of them. It cannot give a grade, not even if the CV demands one. It is wrong at times, so all lines stay in the list.",
   modelBrowser: "Qwen3 1.7B in this browser. Downloads 1.1 GB once from Hugging Face, then runs on your device.",
   modelSlow: "This browser cannot use your graphics card, so a file can take a few minutes.",
   modelServer: "Your own server with an OpenAI-compatible interface, for example llama-server, Ollama or LM Studio.",
@@ -267,6 +285,10 @@ const en: CheckTexts = {
   downloading: (percent) => `Downloading the model: ${percent}%`,
   picking: (name) => `The model is reading ${name} …`,
   noAnswer: (address) => `No answer from ${address}. Is the server running, and does it allow requests from ${typeof window === "undefined" ? "" : window.location.origin}?`,
+  badAddress: "This is not the address of a server. An example: http://127.0.0.1:8080/v1",
+  tooLong: "The model thought for too long and gave no answer. Use a model that answers directly, or turn off thinking on the server.",
+  unclearPicks: (count) => `${count === 1 ? "One answer" : `${count} answers`} of the model could not be used. No line is marked there.`,
+  noDownload: "The model could not be downloaded from huggingface.co. Check your internet connection and whether your network blocks this address.",
   noSpace: "This browser does not have enough storage free for the model (1.1 GB). Private windows often allow less.",
   failed: (message) => `Stopped: ${message}`,
   proof: "Best line according to the model",

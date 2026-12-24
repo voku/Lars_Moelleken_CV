@@ -19,20 +19,20 @@ export async function hasWebGpu(): Promise<boolean> {
 let report: (percent: number) => void = () => {};
 let loading: Promise<ChatModel> | null = null;
 
-/** Loads the model once per page. Later calls join a running download or get the loaded model. */
-export async function browserModel(onProgress: (percent: number) => void): Promise<ChatModel> {
+/** Loads the model once per page. Later calls get the loaded model. The signal ends the download. */
+export function browserModel(onProgress: (percent: number) => void, signal: AbortSignal): Promise<ChatModel> {
   report = onProgress;
-  loading ??= load();
-  try {
-    return await loading;
-  } catch (error) {
-    loading = null;
-    throw error;
+  if (!loading) {
+    const started = loading = load(signal);
+    const forget = () => { if (loading === started) loading = null; };
+    signal.addEventListener("abort", forget);
+    started.then(() => signal.removeEventListener("abort", forget), forget);
   }
+  return loading;
 }
 
 /** Runs llama.cpp inside the visitor's browser. Page text and answers never leave the machine. */
-async function load(): Promise<ChatModel> {
+async function load(signal: AbortSignal): Promise<ChatModel> {
   const { LoggerWithoutDebug, Wllama } = await import("@wllama/wllama");
   const engine = new Wllama({ default: wasmUrl }, { logger: LoggerWithoutDebug });
   // Safari needs this second build. Without the line, wllama would fetch it from a CDN.
@@ -41,8 +41,13 @@ async function load(): Promise<ChatModel> {
     n_ctx: 4096,
     reasoning_budget_tokens: 0,
     default_template_kwargs: { enable_thinking: false },
+    signal,
     progressCallback: ({ loaded, total }) => report(total > 0 ? Math.round((loaded / total) * 100) : 0),
   });
+  if (signal.aborted) {
+    await engine.exit();
+    throw signal.reason;
+  }
   // One answer at a time. A run that was stopped may still be writing its last one.
   let last: Promise<unknown> = Promise.resolve();
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {

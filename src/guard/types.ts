@@ -27,6 +27,10 @@ export interface SideText {
 export type LimitId =
   /** A page is a picture with an invisible text layer, as scanners produce it. */
   | "scan"
+  /** A page is a picture, or nearly so. Text in pictures is not read. */
+  | "pictures"
+  /** A font or a picture in the file could not be drawn, or letters have no meaning a program could read. */
+  | "missing_parts"
   | "too_many_pages"
   /** The file is protected, so replacement texts could not be compared. */
   | "protected"
@@ -48,9 +52,11 @@ export interface Inspection {
   readonly limits: readonly LimitId[];
 }
 
+export const MAX_BYTES = 25_000_000;
+
 /** The file could not be read. The message is an id the interface translates. */
 export class UnreadableFileError extends Error {
-  constructor(readonly problem: "password" | "damaged" | "unsupported" | "too_large" | "empty") {
+  constructor(readonly problem: "password" | "damaged" | "unsupported" | "too_large" | "empty" | "not_loaded") {
     super(problem);
   }
 }

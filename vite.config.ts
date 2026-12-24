@@ -28,7 +28,7 @@ const generatedPages: Plugin = {
 };
 
 const PDFJS = path.resolve(import.meta.dirname, 'node_modules/pdfjs-dist');
-const PDFJS_FOLDERS = ['cmaps', 'standard_fonts', 'wasm', 'iccs'];
+const PDFJS_FOLDERS = ['cmaps', 'standard_fonts', 'wasm'];
 
 /** pdf.js loads fonts, character maps and decoders by address when a file needs them, so they are served next to the page. */
 const pdfjsAssets: Plugin = {

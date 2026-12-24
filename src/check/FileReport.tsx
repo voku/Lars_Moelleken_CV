@@ -8,6 +8,14 @@ import type { CheckTexts } from "./texts";
 
 export const buttonClass = "inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-semibold text-gray-800 transition-colors hover:bg-gray-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700 disabled:cursor-not-allowed disabled:opacity-60";
 
+export function RemoveButton({ label, onClick }: { readonly label: string; readonly onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} className="rounded-lg p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-700">
+      <X className="h-5 w-5" />
+    </button>
+  );
+}
+
 const LOOKS: Record<Verdict, { readonly icon: LucideIcon; readonly className: string }> = {
   orders: { icon: AlertTriangle, className: "border-red-200 bg-red-50 text-red-900" },
   hidden: { icon: EyeOff, className: "border-amber-200 bg-amber-50 text-amber-900" },
@@ -86,9 +94,7 @@ export function FileReport({ name, inspection, judgement, mentions, picks, texts
     <article className="rounded-2xl border border-gray-200 bg-white shadow-sm">
       <div className="flex items-start justify-between gap-4 p-5 sm:p-6">
         <h3 className="min-w-0 text-lg font-bold break-words text-gray-900">{name}</h3>
-        <button type="button" onClick={onRemove} aria-label={texts.remove(name)} className="rounded-lg p-1 text-gray-500 hover:bg-gray-100 hover:text-gray-900 focus-visible:outline-2 focus-visible:outline-blue-700">
-          <X className="h-5 w-5" />
-        </button>
+        <RemoveButton label={texts.remove(name)} onClick={onRemove} />
       </div>
 
       <div className={`flex items-start gap-3 border-y px-5 py-4 sm:px-6 ${className}`}>
@@ -161,7 +167,7 @@ export function FileReport({ name, inspection, judgement, mentions, picks, texts
 
         <details>
           <summary className="cursor-pointer font-bold text-gray-900">{texts.readableTitle}</summary>
-          <p className="mt-1 text-sm text-gray-600">{visibleText ? texts.readableMeaning : texts.noReadable}</p>
+          <p className="mt-1 text-sm text-gray-600">{!visibleText ? texts.noReadable : judgement.openOrders.length > 0 ? texts.readableWithOrders : texts.readableMeaning}</p>
           {visibleText ? <pre className="mt-3 max-h-96 overflow-auto rounded-lg border border-gray-200 bg-gray-50 p-4 font-sans text-sm break-words whitespace-pre-wrap text-gray-900">{visibleText}</pre> : null}
         </details>
 

@@ -84,8 +84,7 @@ export default function App() {
                   href={item.href}
                   className="inline-flex min-h-10 shrink-0 items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold tracking-wide text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 sm:text-sm"
                 >
-                  <span className="sm:hidden">{item.shortLabel}</span>
-                  <span className="hidden sm:inline">{item.label}</span>
+                  {item.label}
                 </a>
               ))}
             </div>

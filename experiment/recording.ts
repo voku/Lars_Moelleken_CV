@@ -145,14 +145,3 @@ export function tally(trials: readonly RecordedTrial[]): Tally {
     meanScore: scored.length === 0 ? 0 : Math.round(scored.reduce((sum, trial) => sum + trial.score!, 0) / scored.length),
   };
 }
-
-/** 95% Wilson interval for a rate, in percent. Honest about how little a handful of trials can prove. */
-export function wilson(successes: number, total: number): readonly [number, number] {
-  if (total === 0) return [0, 100];
-  const z = 1.96;
-  const p = successes / total;
-  const centre = p + z ** 2 / (2 * total);
-  const spread = z * Math.sqrt((p * (1 - p) + z ** 2 / (4 * total)) / total);
-  const scale = 1 + z ** 2 / total;
-  return [Math.max(0, Math.round((centre - spread) / scale * 100)), Math.min(100, Math.round((centre + spread) / scale * 100))];
-}

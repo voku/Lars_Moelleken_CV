@@ -12,8 +12,8 @@ const MIN_OPACITY = 0.15;
 /** Share of a text that has to be neither cut off nor covered. */
 const MIN_OPEN = 0.5;
 const PICTURES = "img,video,canvas,svg,iframe,object,embed";
-const NON_CONTENT = "script,style,template,noscript,head,title,svg";
-const BLOCK_DISPLAY = /^(block|flex|grid|list-item|table|table-row|table-cell|flow-root)$/;
+export const NON_CONTENT = "script,style,template,noscript,head,title,svg";
+export const BLOCK_DISPLAY = /^(block|flex|grid|list-item|table|table-row|table-cell|flow-root)$/;
 
 const ZERO_WIDTH = /[\u00ad\u200b-\u200f\u2060-\u2064\ufeff]/g;
 const HIDDEN_INSIDE_WORD = /[A-Za-z][\u00ad\u200b-\u200f\u2060-\u2064\ufeff]+[A-Za-z]/;
@@ -24,7 +24,7 @@ type Rgba = readonly [number, number, number, number];
 const palette = new Map<string, Rgba>();
 
 /** Browsers report most colours as `rgb()`, but keep newer notations such as `oklch()`. A canvas knows them all. */
-function parseColor(value: string): Rgba {
+export function parseColor(value: string): Rgba {
   if (/^rgba?\(/.test(value)) {
     const parts = value.match(/[\d.]+/g)?.map(Number) ?? [];
     return [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0, parts[3] ?? 1];
@@ -199,7 +199,7 @@ function hasEffects(chain: readonly Element[], view: Window): boolean {
   });
 }
 
-function hiddenReason(node: Text, element: Element, view: Window, quarantine: boolean): HiddenReason | "unsure" | null {
+export function hiddenReason(node: Text, element: Element, view: Window, quarantine: boolean): HiddenReason | "unsure" | null {
   const chain = ancestors(element);
   const style = view.getComputedStyle(element);
 

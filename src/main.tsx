@@ -13,14 +13,14 @@ if (!rootElement) {
 }
 
 /** The page starts as plain HTML. It makes room as soon as the app has drawn the full version. */
-function hideStaticCv(): void {
+function removeStaticCv(): void {
   if (!rootElement!.hasChildNodes()) return;
-  document.documentElement.setAttribute('data-app-hydrated', 'true');
-  staticCv?.setAttribute('hidden', '');
+  // Hiding it would leave a second CV in the page that only machines read.
+  staticCv?.remove();
   observer.disconnect();
 }
 
-const observer = new MutationObserver(hideStaticCv);
+const observer = new MutationObserver(removeStaticCv);
 observer.observe(rootElement, {childList: true});
 
 createRoot(rootElement).render(

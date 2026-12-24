@@ -12,7 +12,7 @@ interface RequirementsProps {
   readonly wishes: readonly Wish[];
   readonly onChange: (wishes: readonly Wish[]) => void;
   readonly texts: CheckTexts;
-  /** False while there is no file or no requirement to work on. */
+  /** False while there is no line to pick from. */
   readonly canPick: boolean;
   /** What the model is doing right now. */
   readonly progress: string | null;
@@ -26,6 +26,7 @@ export function Requirements({ wishes, onChange, texts, canPick, progress, probl
   const [address, setAddress] = useState("http://127.0.0.1:8080/v1");
   const [model, setModel] = useState("");
   const [isSlow, setIsSlow] = useState(false);
+  const [isOpen, setIsOpen] = useState(() => wishes.some(({ text }) => text));
   const [isModelOpen, setIsModelOpen] = useState(false);
   const set = (row: number, change: Partial<Wish>) => onChange(wishes.map((wish, index) => (index === row ? { ...wish, ...change } : wish)));
 
@@ -37,7 +38,7 @@ export function Requirements({ wishes, onChange, texts, canPick, progress, probl
   }, [isModelOpen]);
 
   return (
-    <details className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6" open={wishes.some(({ text }) => text)}>
+    <details className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6" open={isOpen} onToggle={(event) => setIsOpen(event.currentTarget.open)}>
       <summary className="cursor-pointer text-lg font-bold text-gray-900">{texts.needsTitle}</summary>
       <p className="mt-2 text-sm text-gray-600">{texts.needsMeaning}</p>
 
@@ -80,7 +81,7 @@ export function Requirements({ wishes, onChange, texts, canPick, progress, probl
           {kind === "server" ? (
             <div className="grid gap-3 pl-7 sm:grid-cols-2">
               <label className="font-semibold">{texts.address}
-                <input type="url" value={address} onChange={(event) => setAddress(event.target.value)} className={fieldClass} />
+                <input type="text" inputMode="url" value={address} onChange={(event) => setAddress(event.target.value)} className={fieldClass} />
               </label>
               <label className="font-semibold">{texts.modelName}
                 <input type="text" value={model} placeholder="default" onChange={(event) => setModel(event.target.value)} className={fieldClass} />

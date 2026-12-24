@@ -12,7 +12,7 @@ export type Verdict = "orders" | "hidden" | "scan" | "unclear" | "clean";
 
 /** With one of these, "nothing found" would promise too much. */
 const OPEN_QUESTIONS: ReadonlySet<LimitId> = new Set<LimitId>([
-  "too_many_pages", "protected", "replacements", "scripts", "external_styles", "effects", "lookalikes",
+  "pictures", "missing_parts", "too_many_pages", "protected", "replacements", "scripts", "external_styles", "effects", "lookalikes",
 ]);
 
 export interface Judgement {

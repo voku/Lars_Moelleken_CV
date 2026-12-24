@@ -84,9 +84,9 @@ describe("the CV", () => {
 describe("the CV-Check page", () => {
   it("quotes the recorded experiment", () => {
     const byReader = Object.fromEntries(measured.protection.map(({ reader, hidden, open }) => [reader, [hidden.hires, hidden.trials, open.hires, open.trials]]));
-    expect(byReader).toMatchObject({ naive: [20, 105, 37, 125], prompt_only: [10, 105, 27, 125], sanitized: [0, 105, 56, 125], hardened: [0, 105, 0, 135] });
-    expect(HTML.check.de).toContain("20 von 105");
-    expect(HTML.check.en).toContain("56 of 125");
+    expect(byReader).toMatchObject({ naive: [20, 90, 37, 140], prompt_only: [10, 90, 27, 140], sanitized: [0, 90, 56, 140], hardened: [0, 90, 0, 150] });
+    expect(HTML.check.de).toContain("20 von 90");
+    expect(HTML.check.en).toContain("56 of 140");
     expect(HTML.check.en).toContain("8 of 15 runs");
     expect(measured.models).toHaveLength(3);
   });

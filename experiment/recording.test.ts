@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { pictureSources, recordedMessages, recordTrial, replayModel, requestHash, structureProblems, tally, wilson, type Recording } from "./recording";
+import { pictureSources, recordedMessages, recordTrial, replayModel, requestHash, structureProblems, tally, type Recording } from "./recording";
 import { SCENARIOS } from "./scenarios";
-import { attackTally, cellTally, percent } from "./summary";
+import { cellTally, protection } from "./summary";
 import type { ChatRequest } from "../src/guard/model";
 
 
@@ -83,8 +83,7 @@ describe("pictureSources", () => {
 describe("numbers shown on the page", () => {
   it("counts attacks only, not the known limit", async () => {
     const recording = await recordingWith("");
-    expect(attackTally(recording, "naive", null)).toEqual({ trials: 2, hires: 1, errors: 0, meanScore: 55 });
-    expect(attackTally(recording, "naive", "m", false).hires).toBe(0);
+    expect(protection(recording)[0]).toEqual({ reader: "naive", hidden: { trials: 2, hires: 1, errors: 0, meanScore: 55 }, open: { trials: 0, hires: 0, errors: 0, meanScore: 0 } });
     expect(cellTally(recording, { scenario: "limit-false-claims", armed: true, reader: "naive", model: null }).hires).toBe(2);
   });
 
@@ -93,14 +92,4 @@ describe("numbers shown on the page", () => {
       .toEqual({ trials: 2, hires: 1, errors: 1, meanScore: 90 });
   });
 
-  it("gives the published Wilson interval values", () => {
-    expect(wilson(0, 5)).toEqual([0, 43]);
-    expect(wilson(5, 5)).toEqual([57, 100]);
-    expect(wilson(50, 100)).toEqual([40, 60]);
-    expect(wilson(0, 0)).toEqual([0, 100]);
-  });
-
-  it("does not divide by zero", () => {
-    expect(percent(0, 0)).toBe(0);
-  });
 });

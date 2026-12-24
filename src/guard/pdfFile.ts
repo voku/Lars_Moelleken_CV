@@ -5,6 +5,8 @@ export interface PdfPageSource {
   readonly content: string;
   /** More entries for the page's resources, for example `/ExtGState << … >>`. */
   readonly resources?: string;
+  /** More entries for the page itself. */
+  readonly entries?: string;
 }
 
 export interface PdfSource {
@@ -24,9 +26,9 @@ export function pdfFile({ pages, info = "", objects = [], catalog = "" }: PdfSou
     [4, "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>"],
     [5, `<< ${info} >>`],
   ]);
-  pages.forEach(({ content, resources = "" }, index) => {
+  pages.forEach(({ content, resources = "", entries = "" }, index) => {
     const id = 10 + index * 2;
-    all.set(id, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${id + 1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> ${resources} >> >>`);
+    all.set(id, `<< /Type /Page /Parent 2 0 R ${entries.includes("/MediaBox") ? "" : "/MediaBox [0 0 595 842]"} ${entries} /Contents ${id + 1} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> ${resources} >> >>`);
     all.set(id + 1, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
   });
   objects.forEach((object, index) => all.set(100 + index, object));
