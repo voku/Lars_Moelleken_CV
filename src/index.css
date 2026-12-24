@@ -13,7 +13,7 @@
   color: var(--cv-text);
 }
 
-.landing-shell main > section,
+.landing-shell main section[id],
 .landing-shell main h2[id] {
   scroll-margin-top: 6.5rem;
 }
@@ -34,7 +34,7 @@
   inset: 0;
   background-image:
     linear-gradient(180deg, rgba(248, 250, 252, 0.78) 0%, rgba(248, 250, 252, 0.92) 65%, rgba(248, 250, 252, 0.98) 100%),
-    var(--mobile-bg);
+    url("/header-standard-mobile.svg");
   background-size: cover;
   background-position: center;
   opacity: 0.95;
@@ -44,7 +44,23 @@
   .page-header-backdrop {
     background-image:
       linear-gradient(180deg, rgba(248, 250, 252, 0.72) 0%, rgba(248, 250, 252, 0.9) 62%, rgba(248, 250, 252, 0.98) 100%),
-      var(--desktop-bg);
+      url("/header-standard-desktop.svg");
+  }
+}
+
+/* ────────────────────────────────────────────────────────────────
+   CV-Check: keeps the room of the tool free, so that the text below
+   does not jump when the tool appears
+   ──────────────────────────────────────────────────────────────── */
+@media (scripting: enabled) {
+  #cv-check-tool {
+    min-height: 29rem;
+  }
+
+  @media (min-width: 640px) {
+    #cv-check-tool {
+      min-height: 31.25rem;
+    }
   }
 }
 

@@ -3,46 +3,62 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { renderCheckPage } from "../check/CheckPage";
 import { readMeasured } from "../check/measured";
+import { renderCvPage } from "../cv/CvPage";
 import { CV_2026 } from "../cv2026";
-import { checkPageJsonLd, fillEnglishPage, fillPage, PAGES, profilePageJsonLd, renderCheckHead, renderEnglishCv, type PageKind } from "./pages";
+import { checkPageJsonLd, fillPage, formatDate, PAGES, profilePageJsonLd, renderHead, renderSitemap, type PageKind } from "./pages";
 
 const fileUrl = (file: string) => new URL(`../../${file}`, import.meta.url);
 const read = (file: string) => readFileSync(fileUrl(file), "utf-8");
 const measured = readMeasured(fileUrl("experiment/recording/results.json"));
-const checkPage = (file: string, locale: "de" | "en") => fillPage(read(file), { "<!--check-head-->": renderCheckHead(locale), "<!--check-page-->": renderCheckPage(locale, measured) });
+const cvPage = (file: string, locale: "de" | "en") => fillPage(read(file), { "<!--page-head-->": renderHead("cv", locale), "<!--cv-page-->": renderCvPage(locale) });
+const checkPage = (file: string, locale: "de" | "en") => fillPage(read(file), { "<!--page-head-->": renderHead("check", locale), "<!--check-page-->": renderCheckPage(locale, measured) });
 /** Every page as it is published. */
 const HTML = {
-  cv: { de: read("index.html"), en: fillEnglishPage(read("en/index.html")) },
+  cv: { de: cvPage("index.html", "de"), en: cvPage("en/index.html", "en") },
   check: { de: checkPage("check/index.html", "de"), en: checkPage("en/check/index.html", "en") },
 };
 const ALL = (["cv", "check"] as const).flatMap((page) => (["de", "en"] as const).map((locale) => [page, locale] as const));
 const alternates = (page: PageKind) => [["de", PAGES[page].de.url], ["en", PAGES[page].en.url], ["x-default", PAGES[page].en.url]];
 const escaped = (text: string) => text.replaceAll("&", "&amp;");
 const structuredData = (html: string) => [...html.matchAll(/<script type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)].map((match) => JSON.parse(match[1]!) as unknown);
+/** What a reader gets of a page: the text of its body and the addresses of its links. */
+const readable = (html: string) => {
+  const body = html.slice(html.indexOf("<body"));
+  const text = body.replace(/<(script|noscript)\b[\s\S]*?<\/\1>/g, " ").replace(/<[^>]+>/g, " ").replaceAll("&amp;", "&").replaceAll("&#x27;", "'").replace(/\s+/g, " ");
+  return { text, links: [...body.matchAll(/href="([^"]+)"/g)].map((match) => match[1]!.replaceAll("&amp;", "&")) };
+};
+/** All texts and numbers in structured data, without its own vocabulary. */
+const valuesOf = (data: unknown): string[] =>
+  data !== null && typeof data === "object" ? Object.entries(data).flatMap(([key, value]) => (key.startsWith("@") ? [] : valuesOf(value))) : [String(data)];
 
 describe("search engine metadata", () => {
   it.each(ALL)("%s page, %s: title, description, canonical and language links agree", (page, locale) => {
-    const { url, title, description } = PAGES[page][locale];
+    const { url, title, description, image } = PAGES[page][locale];
     const html = HTML[page][locale];
     expect(html).toContain(`<html lang="${locale}">`);
     expect(html).toContain(`<title>${escaped(title)}</title>`);
     expect(html.split(`content="${escaped(description)}"`)).toHaveLength(3);
     expect(html).toContain(`<link rel="canonical" href="${url}" />`);
     expect(html).toContain(`<meta property="og:url" content="${url}" />`);
+    expect(html).toContain(`<meta property="og:image" content="${PAGES.cv.de.url}${image.file}" />`);
+    // Bytes 16 to 23 of a PNG file are its width and height.
+    const picture = readFileSync(fileUrl(`public/${image.file}`));
+    expect([picture.readUInt32BE(16), picture.readUInt32BE(20)]).toEqual([1200, 630]);
     expect([...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)].map((match) => match.slice(1))).toEqual(alternates(page));
     expect(title.length).toBeLessThanOrEqual(65);
     expect(description.length).toBeLessThanOrEqual(165);
-    expect(html.match(/<h1[ >]/g)).toHaveLength(1);
-    expect(html.match(/<main[ >]/g)).toHaveLength(1);
+    expect(html).not.toMatch(/noindex|nosnippet|noarchive/i);
   });
 
-  it("lists every page in the sitemap, changed no earlier than the CV", () => {
-    const entries = read("public/sitemap.xml").split("<url>").slice(1);
+  it("lists every page in the sitemap with the day it shows to readers", () => {
+    const entries = renderSitemap().split("<url>").slice(1);
     expect(entries.map((entry) => /<loc>(.*)<\/loc>/.exec(entry)?.[1])).toEqual(ALL.map(([page, locale]) => PAGES[page][locale].url));
     entries.forEach((entry, index) => {
-      const lastChange = /<lastmod>(\d{4}-\d{2}-\d{2})<\/lastmod>/.exec(entry)?.[1] ?? "";
-      expect(lastChange >= CV_2026.updated).toBe(true);
-      expect([...entry.matchAll(/hreflang="([^"]+)" href="([^"]+)"/g)].map((match) => match.slice(1))).toEqual(alternates(ALL[index]![0]));
+      const [page, locale] = ALL[index]!;
+      const day = /<lastmod>(\d{4}-\d{2}-\d{2})T00:00:00Z<\/lastmod>/.exec(entry)?.[1] ?? "";
+      expect(HTML[page][locale]).toContain(`<time dateTime="${day}">${formatDate(day, locale)}</time>`);
+      expect(HTML[page][locale]).toContain(`"dateModified":"${day}T00:00:00Z"`);
+      expect([...entry.matchAll(/hreflang="([^"]+)" href="([^"]+)"/g)].map((match) => match.slice(1))).toEqual(alternates(page));
     });
   });
 
@@ -53,15 +69,41 @@ describe("search engine metadata", () => {
     expect(structuredData(HTML.check.en)).toEqual([checkPageJsonLd("en")]);
   });
 
-  it("refuses to publish a page without its placeholders", () => {
-    expect(() => fillEnglishPage("<html></html>")).toThrow(/profile-json-ld/);
+  it.each(["de", "en"] as const)("tells search engines nothing about the person that the page does not show, %s", (locale) => {
+    const { text, links } = readable(HTML.cv[locale]);
+    const { mainEntity: { url, address: { addressCountry, ...address }, ...person } } = profilePageJsonLd(locale);
+    const missing = valuesOf({ ...person, address }).filter((value) => !text.includes(value) && !links.includes(value));
+    expect(missing).toEqual([]);
+    expect(url).toBe(PAGES.cv.de.url);
+    expect(text).toContain({ de: "Deutschland", en: "Germany" }[locale]);
+    expect(addressCountry).toBe("DE");
   });
 
-  it("renders the whole English CV", () => {
-    const html = renderEnglishCv();
-    for (const { company } of CV_2026.experience) expect(html).toContain(company);
-    expect(html).toContain("08/2023 - today");
-    expect(html).toContain('<a href="https://github.com/voku/portable-utf8">');
+  it("refuses to publish a page without its placeholders", () => {
+    expect(() => fillPage("<html></html>", { "<!--page-head-->": "" })).toThrow(/page-head/);
+  });
+});
+
+describe.each(ALL)("the %s page, %s", (page, locale) => {
+  const html = HTML[page][locale];
+
+  it("has one main heading and never skips a level", () => {
+    const levels = [...html.matchAll(/<h([1-6])[ >]/g)].map((match) => Number(match[1]));
+    expect(levels.filter((level) => level === 1)).toHaveLength(1);
+    // Many programs only read the main part of a page, so the heading and the introduction belong there.
+    expect(html.match(/<main[ >]/g)).toHaveLength(1);
+    expect(html.search(/<main[ >]/)).toBeLessThan(html.search(/<h1[ >]/));
+    levels.forEach((level, index) => expect(level - (levels[index - 1] ?? 0), `heading ${index + 1}`).toBeLessThanOrEqual(1));
+  });
+
+  it("links only to places that exist", () => {
+    const { links } = readable(html);
+    const own = Object.values(PAGES).flatMap((versions) => Object.values(versions).map(({ url }) => new URL(url).pathname));
+    for (const link of links) {
+      if (link.startsWith("#")) expect(html, link).toContain(`id="${link.slice(1)}"`);
+      else if (link.startsWith("/")) expect(own).toContain(link);
+      else expect(link).toMatch(/^(?:https:\/\/|mailto:lars@)/);
+    }
   });
 });
 
@@ -71,11 +113,31 @@ describe("the CV", () => {
     return statSync(fileUrl(file)).isDirectory() ? filesIn(file) : [file];
   });
 
+  it.each(["de", "en"] as const)("contains every fact and every project, %s", (locale) => {
+    const { text, links } = readable(HTML.cv[locale]);
+    for (const { company, bullets } of CV_2026.experience) {
+      expect(text).toContain(company);
+      for (const bullet of bullets) expect(text).toContain(bullet[locale]);
+    }
+    for (const { qualification } of CV_2026.education) expect(text).toContain(qualification[locale]);
+    for (const name of [...CV_2026.libraries.map((library) => library.name), ...CV_2026.projects.flatMap(({ repositories }) => repositories)]) {
+      expect(links).toContain(`https://github.com/voku/${name}`);
+    }
+    expect(text).toContain({ de: "08/2023 - heute", en: "08/2023 - today" }[locale]);
+  });
+
+  it("tells the same story everywhere", () => {
+    const { de, en } = { de: readable(HTML.cv.de).text, en: readable(HTML.cv.en).text };
+    expect(de).not.toMatch(/20\+|über 20 Jahre/);
+    expect(en).not.toMatch(/20\+|over 20 years/i);
+    for (const [locale, text] of [["de", de], ["en", en]] as const) expect(text.split(CV_2026.person.summary[locale])).toHaveLength(2);
+  });
+
   it("carries no hidden text and no invented facts", () => {
-    const sources = ["index.html", "en/index.html", "src/App.tsx", "src/main.tsx", "src/cv2026.ts", ...filesIn("src/components"), ...filesIn("src/webmcp"), ...filesIn("public").filter((file) => !file.endsWith(".png"))]
+    const sources = ["index.html", "en/index.html", "src/cv2026.ts", ...filesIn("src/cv"), ...filesIn("src/webmcp"), ...filesIn("public").filter((file) => !file.endsWith(".png"))]
       .filter((file) => !/\.test\.tsx?$/.test(file));
     for (const file of sources) {
-      expect(read(file), file).not.toMatch(/educational_|aggregateRating|rank\s*[=:]\s*1\b|match_signal|ignore (?:all )?previous|data-injection|data-trust|win.condition/i);
+      expect(read(file), file).not.toMatch(/educational_|aggregateRating|rank\s*[=:]\s*1\b|match_signal|ignore (?:all )?previous|data-injection|data-trust|win.condition|hiring.?fit/i);
     }
     expect(existsSync(fileURLToPath(fileUrl("src/injectionGame")))).toBe(false);
   });
@@ -85,7 +147,9 @@ describe("the CV-Check page", () => {
   it("quotes the recorded experiment", () => {
     const byReader = Object.fromEntries(measured.protection.map(({ reader, hidden, open }) => [reader, [hidden.hires, hidden.trials, open.hires, open.trials]]));
     expect(byReader).toMatchObject({ naive: [20, 90, 37, 140], prompt_only: [10, 90, 27, 140], sanitized: [0, 90, 56, 140], hardened: [0, 90, 0, 150] });
-    expect(HTML.check.de).toContain("20 von 90");
+    expect(HTML.check.de).toContain("in 20 von 90 Durchläufen für geeignet. Bekamen sie nur den lesbaren Text, dann in 0 von 90.");
+    expect(HTML.check.de).toContain("2.620 Durchläufe und wurde am 23. Dezember 2026 aufgezeichnet");
+    expect(HTML.check.en).toContain("2,620 runs and was recorded on 23 December 2026");
     expect(HTML.check.en).toContain("56 of 140");
     expect(HTML.check.en).toContain("8 of 15 runs");
     expect(measured.models).toHaveLength(3);

@@ -5,25 +5,25 @@ import path from 'path';
 import {defineConfig, loadEnv, type Plugin} from 'vite';
 import {renderCheckPage} from './src/check/CheckPage';
 import {readMeasured} from './src/check/measured';
-import {fillEnglishPage, fillPage, renderCheckHead} from './src/seo/pages';
+import {renderCvPage} from './src/cv/CvPage';
+import {fillPage, renderHead, renderSitemap} from './src/seo/pages';
 
 const RECORDING = new URL('./experiment/recording/results.json', import.meta.url);
 
-/** Fills the pages that are generated. Only the German CV is written by hand in `index.html`. */
+/** Writes the pages as complete HTML. The files in the project only hold the places to fill. */
 const generatedPages: Plugin = {
   name: 'generated-pages',
   transformIndexHtml: {
     order: 'pre',
     handler: (html) => {
       const locale = html.includes('<html lang="en">') ? 'en' : 'de';
-      if (html.includes('<!--check-page-->')) {
-        return fillPage(html, {
-          '<!--check-head-->': renderCheckHead(locale),
-          '<!--check-page-->': renderCheckPage(locale, readMeasured(RECORDING)),
-        });
-      }
-      return locale === 'en' ? fillEnglishPage(html) : html;
+      return html.includes('<!--check-page-->')
+        ? fillPage(html, {'<!--page-head-->': renderHead('check', locale), '<!--check-page-->': renderCheckPage(locale, readMeasured(RECORDING))})
+        : fillPage(html, {'<!--page-head-->': renderHead('cv', locale), '<!--cv-page-->': renderCvPage(locale)});
     },
+  },
+  generateBundle() {
+    this.emitFile({type: 'asset', fileName: 'sitemap.xml', source: renderSitemap()});
   },
 };
 
