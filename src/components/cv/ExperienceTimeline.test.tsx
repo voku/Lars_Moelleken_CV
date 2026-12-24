@@ -12,9 +12,4 @@ describe("ExperienceTimeline", () => {
     expect(html).toContain("02/2023 - 08/2023");
     expect(html).toContain("MEERX.de | VDMG connect GmbH");
   });
-
-  it("supports mandalorian theme classes", () => {
-    const html = renderToStaticMarkup(<ExperienceTimeline theme="mandalorian" />);
-    expect(html).toContain("text-mando-heading");
-  });
 });

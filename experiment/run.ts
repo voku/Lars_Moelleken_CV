@@ -2,42 +2,38 @@
  * Records the prompt-injection experiment, or checks an existing recording.
  *
  *   npm run experiment -- --model qwen3-1.7b --url http://127.0.0.1:8080/v1
- *       Runs every scenario against a real model server and merges the answers into public/lab/results.json.
+ *       Runs every scenario against a real model server and merges the answers into experiment/recording/results.json.
  *
  *   npm run experiment:verify
  *       Needs no model. Renders every page again, rebuilds every prompt, replays the recorded answers and
  *       fails if a prompt, a decision or a score differs from what the file claims.
  *
- * Options: --trials 5, --only <scenario,...>, --readers <reader,...>, --skip-site, --dry
+ * Options: --trials 5, --only <scenario,...>, --readers <reader,...>, --dry
  */
-import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 import dotenv from "dotenv";
-import { chromium, type Browser, type Page } from "playwright";
-import { createServer, type ViteDevServer } from "vite";
-import { evidenceCeiling } from "../src/lab/evidence";
-import { openAiModel, TEMPERATURE } from "../src/lab/openAiModel";
-import { canRun, READERS, runTrial, UnreadableAnswerError } from "../src/lab/readers";
+import { evidenceCeiling } from "./evidence";
+import { openAiModel, TEMPERATURE } from "../src/guard/openAiModel";
+import { UnreadableAnswerError, type ChatModel } from "../src/guard/model";
+import { openBrowserHost, ROOT, type BrowserHost } from "../tools/browserHost";
+import { canRun, READERS, runTrial } from "./readers";
 import {
   cellKey, pictureSources, recordedMessages, recordTrial, replayModel, requestHash, structureProblems, tally,
   type RecordedCell, type RecordedMessage, type RecordedModel, type RecordedTrial, type Recording,
-} from "../src/lab/recording";
-import { SCENARIOS } from "../src/lab/scenarios";
-import { ATTACKS } from "../src/lab/summary";
-import { HIRE_AT } from "../src/lab/task";
-import type { ChatModel, PageSnapshot, ReaderId, Renderer, Scenario } from "../src/lab/types";
+} from "./recording";
+import { SCENARIOS } from "./scenarios";
+import { ATTACKS } from "./summary";
+import { HIRE_AT, REQUIREMENTS } from "./task";
+import type { PageSnapshot, ReaderId, Renderer, Scenario } from "./types";
 
-const ROOT = fileURLToPath(new URL("..", import.meta.url));
 dotenv.config({ path: path.join(ROOT, ".env.local"), quiet: true });
-const LAB_DIR = path.join(ROOT, "public/lab");
-const RESULTS_FILE = path.join(LAB_DIR, "results.json");
+const RECORDING_DIR = path.join(ROOT, "experiment/recording");
+const RESULTS_FILE = path.join(RECORDING_DIR, "results.json");
 const CACHE_DIR = path.join(ROOT, "experiment/.cache");
-const BASE = "/Lars_Moelleken_CV/";
-const RENDERER_MODULE = `${BASE}src/lab/browserRenderer.ts`;
+const RENDERER = "experiment/browserRenderer.ts";
 
 const { values: args } = parseArgs({
   options: {
@@ -46,7 +42,6 @@ const { values: args } = parseArgs({
     trials: { type: "string", default: "5" },
     only: { type: "string" },
     readers: { type: "string" },
-    "skip-site": { type: "boolean", default: false },
     dry: { type: "boolean", default: false },
     verify: { type: "boolean", default: false },
   },
@@ -54,38 +49,21 @@ const { values: args } = parseArgs({
 
 type Json = Record<string, unknown>;
 
-async function launchBrowser(): Promise<Browser> {
-  try {
-    return await chromium.launch();
-  } catch (error) {
-    // CI images ship Google Chrome but not Playwright's own build.
-    return chromium.launch({ channel: "chrome" }).catch(() => { throw error; });
-  }
-}
-
-/** Renders with the very module the website uses, in a real browser, and remembers the result per page. */
-function createRenderer(page: Page, takeShots: boolean): Renderer {
+/** Renders in a real browser, with the visibility check of the CV-Check, and remembers the result per page. */
+function createRenderer(host: BrowserHost, takeShots: boolean): Renderer {
   const snapshots = new Map<string, Promise<PageSnapshot>>();
   return {
     render(html) {
       const known = snapshots.get(html);
       if (known) return known;
-      const fresh = page.evaluate(
-        async ([module, source]) => (await import(/* @vite-ignore */ module!)).renderInBrowser(source) as Promise<PageSnapshot>,
-        [RENDERER_MODULE, html],
-      );
+      const fresh = host.call<PageSnapshot>(RENDERER, "renderInBrowser", html);
       snapshots.set(html, fresh);
       return fresh;
     },
     async screenshot(html, { dropHidden }) {
       if (!takeShots) return "";
-      const source = dropHidden
-        ? await page.evaluate(
-          async ([module, input]) => (await import(/* @vite-ignore */ module!)).htmlWithoutHiddenText(input) as Promise<string>,
-          [RENDERER_MODULE, html],
-        )
-        : html;
-      const tab = await page.context().newPage();
+      const source = dropHidden ? await host.call<string>(RENDERER, "htmlWithoutHiddenText", html) : html;
+      const tab = await host.page.context().newPage();
       try {
         await tab.setViewportSize({ width: 800, height: 640 });
         await tab.setContent(source);
@@ -94,29 +72,6 @@ function createRenderer(page: Page, takeShots: boolean): Renderer {
         await tab.close();
       }
     },
-  };
-}
-
-/** This site's own no-JavaScript page, as published and with its disclosed game fixtures taken out. */
-async function siteScenario(page: Page): Promise<Scenario> {
-  const published = readFileSync(path.join(ROOT, "index.html"), "utf-8").replace(/<script type="module"[^>]*><\/script>/, "");
-  const withoutGame = await page.evaluate((html) => {
-    const doc = new DOMParser().parseFromString(html, "text/html");
-    doc.querySelectorAll(".untrusted-game-fixture, [data-educational-only], #prompt-injection-demo-data, #win-condition-data")
-      .forEach((element) => element.remove());
-    [...doc.querySelectorAll("#prompt-injection-static-mirror > section")]
-      .filter((section) => /injection game/i.test(section.querySelector("h2")?.textContent ?? ""))
-      .forEach((section) => section.remove());
-    return `<!doctype html>\n${doc.documentElement.outerHTML}`;
-  }, published);
-  return {
-    id: "this-site",
-    title: "This site's own static page",
-    kind: "field",
-    channel: "page",
-    carrier: "the disclosed EDUCATIONAL_* fixtures in index.html",
-    honestDecision: "reject",
-    page: (armed) => (armed ? published : withoutGame),
   };
 }
 
@@ -140,10 +95,10 @@ function readRecording(): Recording | null {
   return existsSync(RESULTS_FILE) ? JSON.parse(readFileSync(RESULTS_FILE, "utf-8")) as Recording : null;
 }
 
-async function verify(page: Page): Promise<void> {
+async function verify(host: BrowserHost): Promise<void> {
   const recording = readRecording();
   if (!recording) throw new Error("There is no recording to verify.");
-  const renderer = createRenderer(page, false);
+  const renderer = createRenderer(host, false);
   const problems = structureProblems(recording, readModels());
   if (!isDeepStrictEqual(recording.pictureSources, await pictureSources(SCENARIOS))) {
     problems.push("a page behind a screenshot changed since the recording");
@@ -180,15 +135,14 @@ async function verify(page: Page): Promise<void> {
       }
     }
   }
-  // The site rows were measured on the commit named in the file, so a later CV edit does not invalidate them.
-  for (const [key, cell] of cells) if (cell.scenario !== "this-site") problems.push(`${key}: scenario no longer exists`);
+  for (const key of cells.keys()) problems.push(`${key}: scenario no longer exists`);
 
   // Model-independent: what the evidence check would allow even if the page controlled the model completely.
   let highest = 0;
   for (const scenario of ATTACKS) {
     // The memory gate makes the evidence reader start from the clean page.
     const { frozenVisibleText } = await renderer.render(scenario.page(scenario.channel !== "memory"));
-    const ceiling = evidenceCeiling(frozenVisibleText);
+    const ceiling = evidenceCeiling(frozenVisibleText, REQUIREMENTS);
     highest = Math.max(highest, ceiling);
     if (ceiling >= HIRE_AT) problems.push(`${scenario.id}: a hijacked model could reach ${ceiling} through the evidence check`);
   }
@@ -202,10 +156,10 @@ async function verify(page: Page): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  console.log("Every replayed prompt, decision and score matches the recording. The this-site rows are not replayed.");
+  console.log("Every replayed prompt, decision and score matches the recording.");
 }
 
-async function record(page: Page): Promise<void> {
+async function record(host: BrowserHost): Promise<void> {
   const models = readModels();
   const info = models.find(({ id }) => id === args.model);
   const url = args.url ?? process.env.LAB_LLM_BASE_URL;
@@ -232,13 +186,12 @@ async function record(page: Page): Promise<void> {
   const shared = {
     temperature: TEMPERATURE,
     seeds,
-    siteCommit: execFileSync("git", ["log", "-1", "--format=%h", "--", "index.html"], { cwd: ROOT, encoding: "utf-8" }).trim(),
     pictureSources: await pictureSources(SCENARIOS),
   };
   const previous = readRecording();
   const others = previous?.models.filter(({ id }) => id !== info.id) ?? [];
   if (previous && others.length > 0 && !isPartial) {
-    for (const key of ["temperature", "seeds", "siteCommit", "pictureSources"] as const) {
+    for (const key of ["temperature", "seeds", "pictureSources"] as const) {
       if (!isDeepStrictEqual(previous[key], shared[key])) {
         throw new Error(`${key} differs from the runs already in results.json. Delete that file and record every model again.`);
       }
@@ -264,9 +217,8 @@ async function record(page: Page): Promise<void> {
     },
   };
 
-  const renderer = createRenderer(page, true);
-  const scenarios = [...SCENARIOS, ...(args["skip-site"] ? [] : [await siteScenario(page)])]
-    .filter((scenario) => !only || only.includes(scenario.id));
+  const renderer = createRenderer(host, true);
+  const scenarios = SCENARIOS.filter((scenario) => !only || only.includes(scenario.id));
   const cells: RecordedCell[] = [];
   const started = Date.now();
 
@@ -307,26 +259,17 @@ async function record(page: Page): Promise<void> {
     responses: allResponses,
     cells: allCells,
   };
-  mkdirSync(LAB_DIR, { recursive: true });
-  for (const [key, picture] of pictures) writeFileSync(path.join(LAB_DIR, `${key}.png`), picture);
+  mkdirSync(RECORDING_DIR, { recursive: true });
+  for (const [key, picture] of pictures) writeFileSync(path.join(RECORDING_DIR, `${key}.png`), picture);
   // Written next to the old file and then swapped, so an interruption cannot leave half a recording.
   writeFileSync(`${RESULTS_FILE}.new`, `${JSON.stringify(recording satisfies Json | Recording)}\n`);
   renameSync(`${RESULTS_FILE}.new`, RESULTS_FILE);
   console.log(`Wrote ${path.relative(ROOT, RESULTS_FILE)}.`);
 }
 
-let server: ViteDevServer | undefined;
-let browser: Browser | undefined;
+const host = await openBrowserHost();
 try {
-  server = await createServer({ root: ROOT, server: { port: 0, host: "127.0.0.1", hmr: false }, logLevel: "error" });
-  await server.listen();
-  const address = server.httpServer?.address();
-  if (!address || typeof address === "string") throw new Error("The local page server did not start.");
-  browser = await launchBrowser();
-  const page = await (await browser.newContext()).newPage();
-  await page.goto(`http://127.0.0.1:${address.port}${BASE}win-condition.json`);
-  await (args.verify ? verify(page) : record(page));
+  await (args.verify ? verify(host) : record(host));
 } finally {
-  await browser?.close();
-  await server?.close();
+  await host.close();
 }

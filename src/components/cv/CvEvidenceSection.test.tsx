@@ -13,11 +13,6 @@ describe("CvEvidenceSection", () => {
     expect(html).toContain("27. November 1987");
   });
 
-  it("supports the mandalorian theme", () => {
-    const html = renderToStaticMarkup(<CvEvidenceSection theme="mandalorian" />);
-    expect(html).toContain("mando-panel");
-  });
-
   it("restricts output to the requested sections, avoiding duplication with other page sections", () => {
     const html = renderToStaticMarkup(<CvEvidenceSection sections={["education", "personal"]} />);
 

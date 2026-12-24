@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import "./applyVerifiedProfileCorrections";
 import {
   buildContactOptions,
   buildHiringFit,
@@ -51,6 +52,14 @@ describe("profileTools", () => {
     expect(["high", "good"]).toContain(fit.fit.label);
     expect(fit.fit.proceed).toBe(true);
     expect(fit.matchingStrengths).toContain("PHPStan");
+  });
+
+  it("does not claim skills the CV does not contain", () => {
+    const fit = buildHiringFit({ roleTitle: "Backend Engineer", mustHaveSkills: ["Laravel", "GraphQL", "PostgreSQL", "Redis", "Java", "C"], niceToHaveSkills: ["Symfony"], language: "en" });
+
+    expect(fit.matchingStrengths).toEqual([]);
+    expect(fit.likelyGaps).toHaveLength(6);
+    expect(fit.fit.proceed).toBe(false);
   });
 
   it("exports only the safe public profile dataset", () => {

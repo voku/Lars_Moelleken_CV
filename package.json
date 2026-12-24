@@ -1,5 +1,5 @@
 {
-  "name": "react-example",
+  "name": "lars-moelleken-cv",
   "private": true,
   "version": "0.0.0",
   "type": "module",
@@ -10,6 +10,7 @@
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test": "vitest run",
+    "check": "tsx tools/check.ts",
     "experiment": "tsx experiment/run.ts",
     "experiment:verify": "tsx experiment/run.ts --verify",
     "server": "tsx server.ts"
@@ -22,7 +23,7 @@
     "dotenv": "^18.0.0",
     "express": "^5.0.0",
     "lucide-react": "^1.8.0",
-    "motion": "^15.0.0",
+    "pdfjs-dist": "6.5.438",
     "react": "^19.2.5",
     "react-dom": "^19.2.5"
   },
@@ -31,7 +32,6 @@
     "@types/node": "^26.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
-    "autoprefixer": "^10.4.27",
     "playwright": "1.66.1",
     "tailwindcss": "^4.2.3",
     "tsx": "^4.21.0",

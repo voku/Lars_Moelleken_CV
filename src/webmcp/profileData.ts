@@ -13,7 +13,7 @@ export type ProfileSectionKey =
   | "problems"
   | "recruiter_profile"
   | "faq_contact"
-  | "ai_demo";
+  | "cv_check";
 
 export type SkillDomain =
   | "backend"
@@ -132,7 +132,7 @@ export const PROFILE_DATA: HiringProfileData = {
     { id: "problems", domId: "problems", label: { de: "Typische Probleme", en: "Typical Problems" } },
     { id: "recruiter_profile", domId: "recruiter_profile", label: { de: "Recruiter-Profil", en: "Recruiter Profile" } },
     { id: "faq_contact", domId: "faq_contact", label: { de: "FAQ & Kontakt", en: "FAQ & Contact" } },
-    { id: "ai_demo", domId: "ai_demo", label: { de: "AI-Demo", en: "AI Demo" } },
+    { id: "cv_check", domId: "cv-check", label: { de: "CV-Check", en: "CV Check" } },
   ],
   audienceHighlights: {
     recruiter: [

@@ -39,18 +39,16 @@ const LEVEL_ORDER: SkillLevel[] = ["expert", "very_strong", "strong"];
 
 const SKILL_ALIASES: Record<string, string[]> = {
   "PHP 8.x": ["php 8.x", "php 8", "php"],
-  "Symfony": ["symfony"],
-  "Laravel": ["laravel"],
   "Legacy Modernization": ["legacy modernization", "legacy modernisierung", "legacy", "technical debt", "tech debt"],
   "PHPStan": ["phpstan", "static analysis", "statische analyse"],
   "PHPUnit": ["phpunit", "testing", "unit testing", "tdd"],
-  "CI/CD": ["ci/cd", "continuous integration", "continuous deployment", "github actions", "gitlab ci"],
+  "CI/CD": ["ci/cd", "continuous integration", "continuous deployment", "gitlab ci"],
   "Docker": ["docker", "container", "containers"],
   "Architecture": ["architecture", "software architecture", "clean architecture", "design patterns"],
   "Mentoring": ["mentoring", "coaching", "team lead", "leadership", "technical coaching"],
   "Security": ["security", "owasp", "xss", "secure web"],
-  "Backend": ["backend", "rest api", "graphql", "api"],
-  "Databases": ["mysql", "mariadb", "postgresql", "redis", "database"],
+  "Backend": ["backend", "rest api", "api"],
+  "Databases": ["mysql", "mariadb", "database"],
 };
 
 function clamp(value: number, minimum: number, maximum: number) {
@@ -200,6 +198,12 @@ export function buildContactOptions(input: { intent: ContactIntent; language: Pr
   };
 }
 
+/** Whole words only. Otherwise "Java" would count as JavaScript. */
+function mentions(text: string, term: string): boolean {
+  const at = ` ${text.replace(/[^\p{L}\p{N}+#.]+/gu, " ")} `;
+  return at.includes(` ${term.replace(/[^\p{L}\p{N}+#.]+/gu, " ").trim()} `);
+}
+
 function skillMatchLabel(rawSkill: string): string | null {
   const normalized = normalizeTerm(rawSkill);
 
@@ -208,7 +212,7 @@ function skillMatchLabel(rawSkill: string): string | null {
   }
 
   for (const [term, label] of TERM_CATALOG.entries()) {
-    if (normalized.includes(term) || term.includes(normalized)) {
+    if (mentions(normalized, term) || mentions(term, normalized)) {
       return label;
     }
   }
@@ -238,13 +242,13 @@ function determineScoreRange(score: number) {
 function recommendedTopics(matchedStrengths: readonly string[], language: ProfileLocale) {
   const topics = new Set<string>();
 
-  if (matchedStrengths.some((strength) => /PHP|Symfony|Laravel|REST API|GraphQL/.test(strength))) {
+  if (matchedStrengths.some((strength) => /PHP|REST API/.test(strength))) {
     topics.add(language === "de" ? "Backend-Stack und Delivery in PHP" : "Backend stack and PHP delivery");
   }
   if (matchedStrengths.some((strength) => /Legacy|Rector|PHPStan|PHPUnit|TDD|Psalm/.test(strength))) {
     topics.add(language === "de" ? "Legacy-Modernisierung und Qualitätshebel" : "Legacy modernization and quality levers");
   }
-  if (matchedStrengths.some((strength) => /Docker|CI\/CD|GitHub Actions|GitLab CI|Linux/.test(strength))) {
+  if (matchedStrengths.some((strength) => /Docker|CI\/CD|GitLab CI|Linux/.test(strength))) {
     topics.add(language === "de" ? "Betrieb, CI/CD und inkrementelle Delivery" : "Operations, CI/CD, and incremental delivery");
   }
   if (matchedStrengths.some((strength) => /Mentoring|Technical Coaching|OOP|Design Patterns|Architecture/.test(strength))) {
@@ -273,11 +277,7 @@ export function buildHiringFit(input: {
   const niceScore = niceToHave.length === 0 ? 10 : (nice.matches.length / niceToHave.length) * 20;
   const score = Math.round(mustScore + niceScore + roleBonus);
   const scoreRange = determineScoreRange(score);
-  const matchingStrengths = uniqueStrings([
-    ...must.matches,
-    ...nice.matches,
-    ...(scoreRange.proceed ? [PROFILE_DATA.person.headline, "Legacy Modernization", "PHPStan", "PHPUnit"] : []),
-  ]).slice(0, 8);
+  const matchingStrengths = uniqueStrings([...must.matches, ...nice.matches]).slice(0, 8);
   const likelyGaps = uniqueStrings([...must.missing, ...nice.missing]).slice(0, 6);
 
   return {
