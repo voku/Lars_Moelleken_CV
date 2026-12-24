@@ -164,22 +164,6 @@ PROFILE_DATA.contact.channels = PROFILE_DATA.contact.channels.map((channel) =>
     : channel,
 );
 
-Object.assign(UI_TEXT.sharedProfileMission, {
-  defaultIntro: CV_2026.person.summary.de,
-});
-Object.assign(UI_TEXT.rolePositioning, {
-  focusDescription: "Fokus auf große Legacy-Codebases, strikte Typverträge (Value Objects statt loser Arrays), PHPStan max als Definition of Done und constraint-basierte Agent-Engineering-Workflows.",
-  bullet1: "• Geschäftskritische PHP-Systeme stabilisieren und modernisieren",
-  bullet2: "• Maschinell prüfbare Guardrails statt Dokumentation: PHPStan-Regeln, Value Objects, CI/CD",
-  bullet3: "• Codebasen für Coding-Agenten sicher veränderbar machen (agent-loop-Ökosystem)",
-});
-Object.assign(UI_TEXT.experience, {
-  periodRemondis: "REMONDIS IT Services GmbH · 08/2023 - heute",
-  impactRemondis: "Impact: Architektur und Weiterentwicklung eines zentralen IAM- und Berechtigungsportals",
-  impactIonos: "Impact: Risikoarme Modernisierung einer rund 20 Jahre alten PHP-Codebase",
-  impactMeerx: "Impact: Modernisierung eines E-Commerce-/CRM-Systems mit etwa 10.000 PHP-Klassen",
-  sysadminTitle: "Linux Systemadministrator",
-});
 Object.assign(UI_TEXT.pageHeader, {
   titleAccent: "Software-Architekt · Agent-Engineering",
   subtitle: CV_2026.person.summary.de,
@@ -199,18 +183,4 @@ Object.assign(UI_TEXT.aboutSection, {
 });
 Object.assign(UI_TEXT.recruiterProfile, {
   recruiterHintBody: "Lars Moelleken verbindet rund 20 Jahre PHP-, Backend- und Linux-Erfahrung mit strikt typisierten Architekturen, PHPStan auf maximalem Level als Definition of Done und einer eigenen Open-Source-Toolchain für constraint-basiertes Agent-Engineering.",
-});
-Object.assign(UI_TEXT.demoAnnotated, {
-  cleanCvSample: "Senior PHP Developer / Software Architect • rund 20 Jahre Erfahrung • PHP 8.x · PHPStan max · Value Objects · Agent-Engineering · LDAP/AD · M365/Exchange",
-});
-Object.assign(UI_TEXT.standardAiShowcase, {
-  impactRemondis: "Impact: Architektur und Weiterentwicklung eines zentralen IAM- und Berechtigungsportals seit 08/2023",
-  impactIonos: "Impact: Modernisierung einer rund 20 Jahre alten Codebase von 02/2023 bis 08/2023",
-});
-Object.assign(UI_TEXT.mandoProfile, {
-  bullet1: "Senior PHP Developer / Software Architect · rund 20 Jahre Erfahrung",
-  bullet2: "REMONDIS IT Services GmbH · IT-Portal · seit 08/2023",
-  bullet3: "PHPStan max · PHPUnit/Codeception · CI/CD · sichere Integrationen",
-  bullet4: "Open Source · Agent-Engineering · PHPStan-Werkzeuge",
-  introText: CV_2026.person.summary.de,
 });

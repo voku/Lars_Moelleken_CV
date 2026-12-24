@@ -1,23 +1,20 @@
 import { CV_2026, localizeCv } from "../../cv2026";
 import { useCvLocale } from "./copy";
-import type { ComponentTheme } from "./types";
 
 export type CvEvidenceSectionKey = "technologies" | "education" | "projects" | "personal";
 
 const ALL_SECTIONS: readonly CvEvidenceSectionKey[] = ["technologies", "education", "projects", "personal"];
 
 interface CvEvidenceSectionProps {
-  readonly theme?: ComponentTheme;
   readonly sections?: readonly CvEvidenceSectionKey[];
 }
 
-export function CvEvidenceSection({ theme = "standard", sections = ALL_SECTIONS }: CvEvidenceSectionProps) {
+export function CvEvidenceSection({ sections = ALL_SECTIONS }: CvEvidenceSectionProps) {
   const { locale } = useCvLocale();
-  const isMando = theme === "mandalorian";
-  const panelClass = isMando ? "mando-panel p-5" : "rounded-xl border border-gray-200 bg-white p-5 shadow-sm";
-  const headingClass = isMando ? "text-lg font-bold text-mando-heading" : "text-lg font-bold text-gray-900";
-  const bodyClass = isMando ? "text-sm text-mando-body" : "text-sm text-gray-700";
-  const labelClass = isMando ? "text-xs font-mono uppercase tracking-wide text-mando-label" : "text-xs font-mono uppercase tracking-wide text-blue-700";
+  const panelClass = "rounded-xl border border-gray-200 bg-white p-5 shadow-sm";
+  const headingClass = "text-lg font-bold text-gray-900";
+  const bodyClass = "text-sm text-gray-700";
+  const labelClass = "text-xs font-mono uppercase tracking-wide text-blue-700";
 
   const showTechnologies = sections.includes("technologies");
   const showEducation = sections.includes("education");
@@ -48,7 +45,7 @@ export function CvEvidenceSection({ theme = "standard", sections = ALL_SECTIONS 
               <dl className="mt-3 space-y-3">
                 {CV_2026.education.map((entry) => (
                   <div key={`${entry.period}-${entry.qualification.en}`}>
-                    <dt className={isMando ? "font-mono text-sm text-mando-label" : "font-mono text-sm font-semibold text-blue-700"}>
+                    <dt className="font-mono text-sm font-semibold text-blue-700">
                       {entry.period}
                     </dt>
                     <dd className={bodyClass}>{localizeCv(entry.qualification, locale)}</dd>
@@ -72,7 +69,7 @@ export function CvEvidenceSection({ theme = "standard", sections = ALL_SECTIONS 
                   <ul className="mt-2 space-y-1 text-xs font-mono">
                     {project.links.map((link) => (
                       <li key={link}>
-                        <a className={isMando ? "text-mando-label hover:underline" : "text-blue-700 hover:underline"} href={link} target="_blank" rel="noopener noreferrer">
+                        <a className="text-blue-700 hover:underline" href={link} target="_blank" rel="noopener noreferrer">
                           {link.replace("https://github.com/", "github.com/")}
                         </a>
                       </li>

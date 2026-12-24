@@ -1,13 +1,13 @@
 /**
- * Local relay for the injection lab. It passes the lab's chat requests to a hosted, OpenAI-compatible
+ * Local relay for the CV-Check. It passes the page's chat requests to a hosted, OpenAI-compatible
  * model and adds the API key here, so the key never reaches the browser.
  *
- * It answers this machine only. In the lab, choose "My own OpenAI-compatible server" and enter
+ * It answers this machine only. On the page, choose your own server and enter
  * http://localhost:3000/api/v1.
  */
 import dotenv from "dotenv";
 import express from "express";
-import { keyHeader } from "./src/lab/openAiModel";
+import { keyHeader } from "./src/guard/openAiModel";
 
 dotenv.config({ path: ".env.local", quiet: true });
 

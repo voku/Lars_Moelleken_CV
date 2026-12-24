@@ -10,9 +10,4 @@ describe("ImpactMetrics", () => {
     expect(html).toContain("PHPStan max");
     expect(html).toContain("IAM + M365");
   });
-
-  it("supports mandalorian theme", () => {
-    const html = renderToStaticMarkup(<ImpactMetrics theme="mandalorian" />);
-    expect(html).toContain("mando-panel");
-  });
 });

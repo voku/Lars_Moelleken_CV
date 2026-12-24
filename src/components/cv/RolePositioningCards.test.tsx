@@ -10,9 +10,4 @@ describe("RolePositioningCards", () => {
     expect(html).toContain("Senior PHP Developer / Software Architect");
     expect(html).toContain("LDAP/AD");
   });
-
-  it("renders mandalorian styling in demo theme", () => {
-    const html = renderToStaticMarkup(<RolePositioningCards theme="mandalorian" />);
-    expect(html).toContain("mando-panel");
-  });
 });

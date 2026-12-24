@@ -1,13 +1,7 @@
 import { useCvLocale } from "./copy";
-import type { ComponentTheme } from "./types";
 
-interface RolePositioningCardsProps {
-  readonly theme?: ComponentTheme;
-}
-
-export function RolePositioningCards({ theme = "standard" }: RolePositioningCardsProps) {
+export function RolePositioningCards() {
   const { locale } = useCvLocale();
-  const isMando = theme === "mandalorian";
 
   const primaryLabel = locale === "de" ? "Primäre Positionierung" : "Primary Positioning";
   const missionLabel = locale === "de" ? "Typischer Einsatz" : "Typical Assignment";
@@ -28,22 +22,22 @@ export function RolePositioningCards({ theme = "standard" }: RolePositioningCard
 
   return (
     <div className="mb-8 grid md:grid-cols-2 gap-4">
-      <article className={isMando ? "mando-panel p-5" : "rounded-xl border border-blue-100 bg-blue-50 p-5"}>
-        <p className={isMando ? "text-xs font-mono uppercase tracking-wide text-mando-label" : "text-xs font-mono uppercase tracking-wide text-blue-700"}>
+      <article className="rounded-xl border border-blue-100 bg-blue-50 p-5">
+        <p className="text-xs font-mono uppercase tracking-wide text-blue-700">
           {primaryLabel}
         </p>
-        <p className={isMando ? "text-xl font-bold text-mando-heading mt-1" : "text-xl font-bold text-blue-900 mt-1"}>
+        <p className="text-xl font-bold text-blue-900 mt-1">
           Senior PHP Developer / Software Architect
         </p>
-        <p className={isMando ? "text-sm text-mando-body mt-2" : "text-sm text-blue-900/80 mt-2"}>
+        <p className="text-sm text-blue-900/80 mt-2">
           {description}
         </p>
       </article>
-      <article className={isMando ? "mando-panel p-5" : "rounded-xl border border-gray-200 bg-gray-50 p-5"}>
-        <p className={isMando ? "text-xs font-mono uppercase tracking-wide text-mando-label" : "text-xs font-mono uppercase tracking-wide text-gray-500"}>
+      <article className="rounded-xl border border-gray-200 bg-gray-50 p-5">
+        <p className="text-xs font-mono uppercase tracking-wide text-gray-500">
           {missionLabel}
         </p>
-        <ul className={isMando ? "mt-2 text-sm text-mando-body space-y-1" : "mt-2 text-sm text-gray-700 space-y-1"}>
+        <ul className="mt-2 text-sm text-gray-700 space-y-1">
           {bullets.map((bullet) => <li key={bullet}>• {bullet}</li>)}
         </ul>
       </article>
