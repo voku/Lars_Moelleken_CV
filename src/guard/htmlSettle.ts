@@ -1,4 +1,8 @@
-import { boxesIn, cutWords, heightOf, MAX_RIGHT, rulesOf, WINDOW } from "./htmlFrame";
+import { heightOf, MAX_RIGHT, WINDOW } from "./htmlFrame";
+import { stopAnimations, type Restless } from "./htmlMotion";
+import { atLeast, extentOf, holdsFixed, isSolid, Page, partBox, PARTS, px, windowOf, type Words } from "./htmlPage";
+import { rulesOf } from "./htmlSelectors";
+import { isSlanted, sharesSpace, showsBack, spaceOf } from "./htmlSpace";
 import { overlapShare, type Box } from "./ink";
 import { parseColor } from "./visibility";
 
@@ -7,23 +11,15 @@ import { parseColor } from "./visibility";
  * one can scroll are as high as their content, and what stays in the window while scrolling is as high as the page.
  */
 
-/** A person looks at a page for about this long, in milliseconds. */
-const PATIENCE = 29_870;
-/** How many moments of an animation without an end are compared. */
-const MOMENTS = 12;
-/** Texts can take turns. With less time than this in each round, in milliseconds, nobody can read one. */
-const MIN_TIME = 1000;
-/** The same for texts that follow the scrolling, as a part of the way. */
-const MIN_SHARE = 0.25;
-/** Changes that leave a text readable all the time. */
-const GENTLE = /^(?:boxShadow|outline\w*|cursor|offset|computedOffset|easing|composite)$/;
 /** More boxes to scroll than any CV has. */
 const MAX_BOXES = 300;
 export const FORM_VALUES = "textarea,select,datalist";
 /** What covers this much of the window is there wherever one scrolls. */
 const FULL = 0.95;
-/** A box with one of these holds what is fixed in it, so that it moves with the page. */
-const HOLDS_FIXED = /transform|translate|rotate|scale|perspective|filter|contain/;
+/** A page that moves by less than this does not really move. */
+const MIN_WAY = 40;
+/** This part of a line, above and below its middle, has to be free to read it. */
+const CORE = 0.3;
 
 /** A box that stays in the window while the page moves behind it, with all that sticks out of it. */
 export interface Bar {
@@ -31,16 +27,13 @@ export interface Bar {
   readonly box: Box;
 }
 
-interface Restless {
-  readonly box: Box;
-  readonly element: Element | null;
-}
-
 export interface Settled {
   /** Words that no scrolling brings into the window, by their places in the text. */
   readonly lost: ReadonlyMap<Text, ReadonlySet<number>>;
   /** Lies in a part of a box that one has to scroll sideways to. In the picture other things can be there. */
-  readonly isAside: (element: Element, left: number) => boolean;
+  readonly isAside: (element: Element, line: Box) => boolean;
+  /** How far the page reaches to both sides on a large screen, and `end`, how far one can scroll it at most. */
+  readonly reach: { readonly left: number; readonly right: number; readonly end: number };
   /** Empty if the page does not move. */
   readonly bars: readonly Bar[];
   /** Boxes that turn their back to the reader and are set not to show it. The picture would show it. */
@@ -51,112 +44,53 @@ export interface Settled {
   readonly keepsMoving: (element: Element) => boolean;
   /** Such an animation takes the text away at some moments, and brings it back at others. */
   readonly comesAndGoes: (element: Element) => boolean;
-  /** It comes for a short time only. */
+  /** It comes for a short time only, or looks different at other times. */
   readonly isRare: (element: Element) => boolean;
-  /** Places where something moves. What it does to its own text is known. */
+  /** Places where something moves. */
   readonly restless: readonly Restless[];
   /** Something may look different in a normal tab. */
   readonly isUnsure: boolean;
 }
 
-type Values = Readonly<Record<string, string>>;
-
-const px = (value: string): number => Number.parseFloat(value) || 0;
 /** A row of labels that one can push sideways may be as low as one line. */
 const isNoticeable = ({ clientHeight, clientWidth }: Element, least = 40): boolean => clientHeight >= least && clientWidth >= 100;
-/** A part such as `::before` is there only if a rule gives it a content. */
-const isMade = ({ content }: CSSStyleDeclaration): boolean => !/^(?:none|normal)$/.test(content);
 const isFull = ({ top, bottom }: Pick<Box, "top" | "bottom">): boolean => top <= WINDOW.height * (1 - FULL) && bottom >= WINDOW.height * FULL;
+const middle = (from: number, to: number): number => (from + to) / 2;
+/** Cut off by more than half, a line cannot be read. */
+const isBelow = (edge: number) => ({ top, bottom }: Box): boolean => middle(top, bottom) >= edge;
+const isRightOf = (edge: number) => ({ left, right }: Box): boolean => middle(left, right) >= edge;
+const isOutside = (area: Box) => (line: Box): boolean => isBelow(area.bottom)(line) || !isBelow(area.top)(line) || isRightOf(area.right)(line) || !isRightOf(area.left)(line);
+const meet = (one: Box, other: Box): Box =>
+  ({ left: Math.max(one.left, other.left), top: Math.max(one.top, other.top), right: Math.min(one.right, other.right), bottom: Math.min(one.bottom, other.bottom) });
+const isEmpty = ({ left, top, right, bottom }: Box): boolean => right - left <= 1 || bottom - top <= 1;
+const isAcross = (line: Box, other: Box): boolean => Math.min(line.right, other.right) - Math.max(line.left, other.left) > (line.right - line.left) * 0.5;
 
-/** What the window does with a page that is larger. It takes over the setting of `<html>` or, if there is none, of `<body>`. */
-export function windowOf(doc: Document, view: Window): { readonly isShutDown: boolean; readonly isShutRight: boolean; readonly owner: HTMLElement } {
-  const [root, body] = [doc.documentElement, doc.body].map((element) => view.getComputedStyle(element)) as [CSSStyleDeclaration, CSSStyleDeclaration];
-  const isOwn = !/^visible/.test(root.overflowY) || !/^visible/.test(root.overflowX) || !passesOn(doc, view);
-  const { overflowX, overflowY } = isOwn ? root : body;
-  return { isShutDown: /hidden|clip/.test(overflowY), isShutRight: /hidden|clip/.test(overflowX), owner: isOwn ? doc.documentElement : doc.body };
-}
-
-/** `<body>` hands its background and its scrolling over to the window, unless one of the two is closed off. */
-export function passesOn(doc: Document, view: Window): boolean {
-  return [doc.documentElement, doc.body].every((element) => {
-    const { contain, containerType } = view.getComputedStyle(element);
-    return (contain || "none") === "none" && (containerType || "normal") === "normal";
-  });
-}
-
-/** What the steps below share. */
-class Page {
-  readonly elements: readonly HTMLElement[];
-  readonly texts: readonly Text[];
-  readonly #sheet: CSSLayerBlockRule;
-  readonly #range: Range;
-  readonly #mark = `x-${Math.random().toString(36).slice(2)}`;
-  #marks = 0;
-
-  constructor(doc: Document, readonly view: Window) {
-    const sheet = doc.createElement("style");
-    // Of all rules marked as important, those in the first layer win. Bars for scrolling would make the page narrower than its picture.
-    sheet.textContent = `@layer ${this.#mark}{*,*::before,*::after{transition:none!important;scrollbar-width:none!important}}`;
-    doc.head.prepend(sheet);
-    this.#sheet = sheet.sheet!.cssRules[0] as CSSLayerBlockRule;
-    this.elements = [doc.documentElement, doc.body, ...doc.body.querySelectorAll<HTMLElement>("*")];
-    const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT);
-    const texts: Text[] = [];
-    while (walker.nextNode()) if (/\S/.test(walker.currentNode.nodeValue!)) texts.push(walker.currentNode as Text);
-    this.texts = texts;
-    this.#range = doc.createRange();
-  }
-
-  style(element: Element, part: string | null = null): CSSStyleDeclaration {
-    return this.view.getComputedStyle(element, part);
-  }
-
-  /** Sets values for an element, or for a part of it that cannot have a style of its own. */
-  pin(element: HTMLElement, values: Values, part: string | null = null): void {
-    if (!part) {
-      for (const [name, value] of Object.entries(values)) element.style.setProperty(name, value, "important");
-      return;
-    }
-    if (!element.hasAttribute(this.#mark)) element.setAttribute(this.#mark, String(this.#marks += 1));
-    this.#sheet.insertRule(`[${this.#mark}="${element.getAttribute(this.#mark)!}"]${part}{${Object.entries(values).map(([name, value]) => `${name}:${value}!important`).join(";")}}`, this.#sheet.cssRules.length);
-  }
-
-  linesOf(text: Text): Box[] {
-    return boxesIn(this.#range, text);
-  }
-
-  /** Adds the words of which every part lies in such a place. */
-  collect(found: Map<Text, Set<number>>, text: Text, isOut: (line: Box) => boolean): void {
-    if (!this.linesOf(text).some(isOut)) return;
-    const known = found.get(text) ?? new Set();
-    for (const { index, 0: word } of cutWords(text.data)) {
-      const boxes = boxesIn(this.#range, text, index, word.length);
-      if (boxes.length > 0 && boxes.every(isOut)) known.add(index);
-    }
-    found.set(text, known);
-  }
-
-  /** Room one can scroll through, from top to bottom and from left to right. */
-  scrollOf(element: Element): readonly [number, number] {
-    const { overflowX, overflowY } = this.style(element);
-    const canScroll = /auto|scroll/;
-    return [canScroll.test(overflowY) ? element.scrollHeight - element.clientHeight : 0, canScroll.test(overflowX) ? element.scrollWidth - element.clientWidth : 0];
-  }
+/**
+ * True if boxes that stand still are in front of a line wherever one scrolls. The line moves up by `from` to `to`.
+ * Without `area`, that is all there is to it. With it, the line also has to be inside.
+ */
+export function isTrapped(line: Box, covers: readonly Box[], from: number, to: number, area?: Box): boolean {
+  const half = (line.bottom - line.top) * CORE;
+  const place = middle(line.top, line.bottom);
+  const blocks = covers.filter((cover) => isAcross(line, cover)).map(({ top, bottom }) => [place - half - bottom, place + half - top] as const);
+  const [first, last] = area ? [Math.max(from, place + half - area.bottom), Math.min(to, place - half - area.top)] : [from, to];
+  return first > last || [first, last, ...blocks.flat()].every((way) => way < first || way > last || blocks.some(([start, end]) => way > start && way < end));
 }
 
 export function settle(doc: Document, view: Window): Settled {
   const page = new Page(doc, view);
   const { isShutDown, isShutRight } = windowOf(doc, view);
-  const { moving, restless } = stopAnimations(page, doc);
-  const canMove = !isShutDown && heightOf(doc) > WINDOW.height + 1;
-  const hasHighSticker = unstick(page, canMove);
-  const pinned = pinnedIn(page, doc, canMove);
-  const { below, aside } = findUnreachable(page, doc, pinned, isShutDown, isShutRight);
-  const { tall, wide, cut, isUnsure: hasDoubtfulBox } = openBoxes(page, doc, pinned);
+  const { moving, restless } = stopAnimations(page);
+  const way = isShutDown ? 0 : heightOf(doc) - WINDOW.height;
+  const canMove = way > 1;
+  const [back, on] = rangeOf(doc.scrollingElement ?? doc.documentElement, "left", true);
+  const hasHighSticker = unstick(page, way);
+  const pinned = pinnedIn(page, canMove);
+  const { below, aside } = findUnreachable(page, pinned, isShutDown, isShutRight);
+  const { tall, wide, cut, isUnsure: hasDoubtfulBox } = openBoxes(page, pinned);
   const lost = new Map(cut);
   for (const [text, words] of [...aside, ...[...below].filter(([text]) => !tall.some((box) => box.contains(text)))]) lost.set(text, new Set([...lost.get(text) ?? [], ...words]));
-  const height = heightOf(doc);
-  const { bars, isUnsure } = canMove ? holdBars(page, pinned, height) : { bars: [], isUnsure: false };
+  const { bars, isUnsure } = canMove ? holdBars(page, pinned, heightOf(doc)) : { bars: [], isUnsure: false };
 
   const turned = page.elements.filter((element) => {
     const { transform, rotate, scale, translate } = page.style(element);
@@ -176,7 +110,9 @@ export function settle(doc: Document, view: Window): Settled {
     isUnsure: isUnsure || hasHighSticker || hasDoubtfulBox
       // Here everything is at its goal at once. A slow change could keep a text out of sight for hours.
       || rulesOf(doc).some((rule) => rule.constructor.name === "CSSStartingStyleRule"),
-    isAside: (element, left) => wide.some(({ box, right }) => left >= right - 1 && box.contains(element)),
+    isAside: (element, line) => wide.some(({ box, left, right }) => (line.left >= right - 1 || line.right <= left + 1) && box.contains(element)),
+    // Pages in Hebrew or Arabic go on to the left.
+    reach: isShutRight ? { left: 0, right: MAX_RIGHT, end: 0 } : { left: Math.max(back, WINDOW.width - MAX_RIGHT), right: back < 0 ? WINDOW.width : MAX_RIGHT, end: WINDOW.width + on },
     isBent: (element) => bent.some((box) => box.contains(element)),
     keepsMoving: (element) => [...moving.keys()].some((box) => box.contains(element)),
     comesAndGoes: (element) => [...moving].some(([box, { share }]) => share > 0 && share < 1 && box.contains(element)),
@@ -184,113 +120,56 @@ export function settle(doc: Document, view: Window): Settled {
   };
 }
 
-interface Turn {
-  /** Part of the time in which it can be seen. */
-  readonly share: number;
-  readonly isRare: boolean;
-}
-
-/** A person could see it at this moment, as far as its own settings tell. */
-function isThere(page: Page, element: Element): boolean {
-  const { opacity, visibility } = page.style(element);
-  const { left, right, width, height } = element.getBoundingClientRect();
-  return Number(opacity) >= 0.3 && visibility === "visible" && right > 0 && left < WINDOW.width && width > 1 && height > 1;
-}
-
-/**
- * Stops every animation where it is after half a minute. Returns the elements that never come to rest, each with the
- * share of time in which it can be seen, and the places they pass on their way.
- */
-function stopAnimations(page: Page, doc: Document): { readonly moving: ReadonlyMap<Element, Turn>; readonly restless: Restless[] } {
-  const moving = new Map<Element, Turn>();
-  const restless: Restless[] = [];
-  for (const drawing of doc.querySelectorAll("svg")) {
-    if (drawing.ownerSVGElement || !drawing.querySelector("animate,animateTransform,animateMotion,set")) continue;
-    drawing.pauseAnimations();
-    drawing.setCurrentTime(PATIENCE / 1000);
-    restless.push({ box: drawing.getBoundingClientRect(), element: null });
-  }
-  const endless: { readonly target: Element; readonly part: string | null; readonly show: (share: number) => void; readonly room: number; readonly round: number }[] = [];
-  for (const animation of doc.getAnimations()) {
-    const effect = animation.effect as KeyframeEffect | null;
-    const target = effect?.target;
-    if (!effect || !target) continue;
-    const { timeline } = animation as { readonly timeline: { readonly source?: Element | null } | null };
-    const isFollowing = timeline !== doc.timeline;
-    let room = 0;
-    if (isFollowing) {
-      const scroller = timeline?.source;
-      const isWindow = scroller === doc.scrollingElement;
-      const way = !scroller ? 0 : isWindow ? heightOf(doc) - WINDOW.height : Math.max(...page.scrollOf(scroller));
-      if (isWindow && timeline?.constructor.name === "ScrollTimeline") room = way;
-      if (way <= 1) {
-        // It follows something that does not move.
-        animation.cancel();
-        continue;
-      }
-    } else if (animation.playState === "paused") continue;
-    animation.pause();
-    const { endTime, duration } = effect.getComputedTiming();
-    const isEndless = isFollowing || endTime === Infinity;
-    /** `share` is the part of a round before the moment at which it stays. */
-    const show = (share: number) => {
-      animation.currentTime = isFollowing ? (globalThis as unknown as { CSS: { percent(value: number): CSSNumberish } }).CSS.percent(100 - share * 100)
-        : isEndless ? Math.max(0, PATIENCE - share * Number(duration)) : Math.min(PATIENCE, Number(endTime));
-    };
-    show(0);
-    const isGentle = effect.getKeyframes().every((step) => Object.entries(step).every(([name, value]) => GENTLE.test(name) || name === "opacity" && Number(value) >= 0.5));
-    if (isEndless && !isGentle) endless.push({ target, part: effect.pseudoElement, show, room, round: isFollowing ? MIN_TIME / MIN_SHARE : Number(duration) });
-  }
-  for (const { target, part, show, room, round } of endless) {
-    let seen = 0;
-    let all = 0;
-    for (let moment = 0; moment < MOMENTS; moment += 1) {
-      show(moment / MOMENTS);
-      const box = target.getBoundingClientRect();
-      // Where it follows the window, only the moments count in which its place is in the window.
-      const top = room * (1 - moment / MOMENTS);
-      if (room === 0 || box.bottom > top && box.top < top + WINDOW.height) {
-        all += 1;
-        if (part || isThere(page, target)) seen += 1;
-      }
-      if (box.width > 0 && box.height > 0) restless.push({ box, element: target });
-    }
-    const share = all === 0 ? 0 : seen / all;
-    const other = moving.get(target);
-    moving.set(target, { share: Math.min(share, other?.share ?? 1), isRare: share < 1 && share * round < MIN_TIME || other?.isRare === true });
-    show(0);
-  }
-  return { moving, restless };
+/** Something that sticks to an edge of what one scrolls. */
+interface Sticker {
+  readonly element: HTMLElement;
+  readonly box: Box;
+  readonly scroller: Element | null;
+  /** It sticks as long as this is in sight. */
+  readonly holder: Element;
+  readonly from: number;
+  readonly to: number;
 }
 
 /** Puts what sticks to an edge of the window in its own place. Returns true if something could cover what follows. */
-function unstick(page: Page, canMove: boolean): boolean {
+function unstick(page: Page, way: number): boolean {
   let isUnsure = false;
+  const stickers: Sticker[] = [];
   for (const element of page.elements) {
-    const { contentVisibility, position, marginBottom } = page.style(element);
-    if (contentVisibility === "auto") page.pin(element, { "content-visibility": "visible" });
+    const { contentVisibility, contain, position, marginBottom, display, top, bottom } = page.style(element);
+    // Without the waiting, it still cuts off what sticks out, and its layers stay among themselves.
+    if (contentVisibility === "auto") page.pin(element, { "content-visibility": "visible", contain: /size|strict/.test(contain) ? contain.includes("inline") ? "inline-size layout paint style" : "strict" : "content" });
     if (position !== "sticky") continue;
     let scroller = element.parentElement;
     while (scroller && !/auto|scroll|hidden/.test(page.style(scroller).overflow)) scroller = scroller.parentElement;
-    const isMoving = scroller ? Math.max(...page.scrollOf(scroller)) > 1 : canMove;
-    const before = element.getBoundingClientRect();
-    page.pin(element, { position: "relative", inset: "auto" });
-    if (!isMoving && !canMove) {
+    const room = scroller ? Math.max(...page.scrollOf(scroller)) : way;
+    const box = element.getBoundingClientRect();
+    page.pin(element, { position: "relative", inset: "auto", isolation: "isolate" });
+    if (room < Math.max(2, Math.min(MIN_WAY, element.offsetHeight / 2))) {
       // It stays where it is for good.
       const after = element.getBoundingClientRect();
-      page.pin(element, { inset: `${before.top - after.top}px auto auto ${before.left - after.left}px` });
+      page.pin(element, { inset: `${box.top - after.top}px auto auto ${box.left - after.left}px` });
       continue;
     }
-    const high = Math.min(WINDOW.height, scroller?.clientHeight ?? WINDOW.height) / 2;
-    isUnsure ||= element.offsetHeight >= Math.min(200, high) && px(marginBottom) < -20
-      || element.offsetHeight >= high && page.texts.some((text) => element.parentElement!.contains(text) && element.compareDocumentPosition(text) === Node.DOCUMENT_POSITION_FOLLOWING
-        && page.linesOf(text).some(({ left, right }) => left < before.right && right > before.left));
+    const high = scroller?.clientHeight ?? WINDOW.height;
+    isUnsure ||= element.offsetHeight >= Math.min(200, high / 2) && px(marginBottom) < -20;
+    const from = top !== "auto" ? px(top) : high - px(bottom) - element.offsetHeight;
+    stickers.push({ element, box, scroller, holder: display.startsWith("table") && element.closest("table") || element.parentElement!, from: Math.max(0, from), to: Math.min(high, from + element.offsetHeight) });
   }
-  return isUnsure;
+  return isUnsure || stickers.some(({ element, box, scroller, holder }) => {
+    const all = stickers.filter((other) => other.scroller === scroller && other.holder === holder && isAcross(box, other.box)).sort((a, b) => a.from - b.from);
+    let [covered, end] = [0, 0];
+    for (const { from, to } of all) {
+      covered += Math.max(0, to - Math.max(from, end));
+      end = Math.max(end, to);
+    }
+    return covered >= (scroller?.clientHeight ?? WINDOW.height) / 2 && page.texts.some((text) => holder.contains(text) && element.compareDocumentPosition(text) === Node.DOCUMENT_POSITION_FOLLOWING
+      && !all.some((other) => other.element.contains(text)) && page.linesOf(text).some(({ left, right }) => left < box.right && right > box.left));
+  });
 }
 
 /** Boxes that stay in the window. In some boxes, a fixed one moves along with the page. */
-function pinnedIn(page: Page, doc: Document, canMove: boolean): HTMLElement[] {
+function pinnedIn(page: Page, canMove: boolean): HTMLElement[] {
   const fixed = page.elements.filter((element) => page.style(element).position === "fixed");
   if (!canMove || fixed.length === 0) return fixed;
   const tops = fixed.map((element) => element.getBoundingClientRect().top);
@@ -301,56 +180,95 @@ function pinnedIn(page: Page, doc: Document, canMove: boolean): HTMLElement[] {
   return pinned;
 }
 
-type Words = Map<Text, Set<number>>;
-
 /** Words beyond an edge of the window over which one cannot scroll. */
-function findUnreachable(page: Page, doc: Document, pinned: readonly Element[], isShutDown: boolean, isShutRight: boolean): { readonly below: Words; readonly aside: Words } {
+function findUnreachable(page: Page, pinned: readonly Element[], isShutDown: boolean, isShutRight: boolean): { readonly below: Words; readonly aside: Words } {
   const isPinned = (text: Text) => pinned.some((box) => box.contains(text));
-  const end = Math.max(WINDOW.height, heightOf(doc));
+  const end = Math.max(WINDOW.height, heightOf(page.doc));
   const below: Words = new Map();
   const aside: Words = new Map();
   for (const text of page.texts) {
     const isHeld = isPinned(text);
-    page.collect(below, text, ({ top }) => top >= (isShutDown || isHeld ? WINDOW.height : end));
-    if (isShutRight || isHeld) page.collect(aside, text, ({ left }) => left >= WINDOW.width);
+    page.collect(below, text, isBelow(isShutDown || isHeld ? WINDOW.height : end));
+    if (isShutRight || isHeld) page.collect(aside, text, isRightOf(WINDOW.width));
   }
   if (aside.size === 0) return { below, aside };
   // It may show in a larger window.
   const frame = page.view.frameElement as HTMLElement;
   frame.style.width = `${MAX_RIGHT}px`;
   const still: Words = new Map();
-  for (const text of aside.keys()) page.collect(still, text, ({ left }) => left >= MAX_RIGHT);
+  for (const [text, words] of aside) {
+    const shown: Words = new Map();
+    page.collect(shown, text, (line) => !isRightOf(MAX_RIGHT)(line));
+    still.set(text, new Set([...words].filter((start) => !shown.get(text)?.has(start))));
+  }
   frame.style.width = `${WINDOW.width}px`;
   return { below, aside: still };
 }
 
 interface Opened {
   readonly tall: readonly HTMLElement[];
-  readonly wide: readonly { readonly box: HTMLElement; readonly right: number }[];
-  /** Words beside these boxes that stay cut off. */
+  readonly wide: readonly { readonly box: HTMLElement; readonly left: number; readonly right: number }[];
+  /** Words in and beside these boxes that no scrolling shows. */
   readonly cut: Words;
-  /** There were too many, or something may keep a person from scrolling in one of them. */
+  /** There were too many, or something may keep a person from scrolling in one of them, or from seeing what comes up. */
   readonly isUnsure: boolean;
 }
 
-/** True if a layer covers most of a box, so that nobody can scroll in it or see what comes up there. */
-function liesOver(page: Page, doc: Document, layer: HTMLElement, element: Element): boolean {
-  if (overlapShare(element.getBoundingClientRect(), layer.getBoundingClientRect()) < 0.5) return false;
-  const { pointerEvents, backgroundColor, backgroundImage } = page.style(layer);
-  if (pointerEvents === "none" && backgroundImage === "none" && parseColor(backgroundColor)[3] < 0.1) return false;
-  page.view.scrollTo({ top: element.getBoundingClientRect().top + page.view.scrollY, behavior: "instant" });
+/** Whether a layer lies in front of a box in this area of the window. */
+function liesOver(page: Page, layer: HTMLElement, element: Element, area: Box): boolean {
+  const { pointerEvents } = page.style(layer);
+  const before = page.view.scrollY;
+  page.view.scrollTo({ top: area.top + before, behavior: "instant" });
   page.pin(layer, { "pointer-events": "auto" });
-  const { left, top, right, bottom } = element.getBoundingClientRect();
-  const stack = doc.elementsFromPoint((left + right) / 2, Math.min(WINDOW.height - 1, (top + bottom) / 2));
-  page.view.scrollTo({ top: 0, behavior: "instant" });
+  const moved = page.view.scrollY - before;
+  const stack = page.doc.elementsFromPoint(middle(area.left, area.right), Math.min(WINDOW.height - 1, middle(area.top, area.bottom) - moved));
+  page.view.scrollTo({ top: before, behavior: "instant" });
   page.pin(layer, { "pointer-events": pointerEvents });
   return stack.includes(layer) && !stack.slice(0, stack.indexOf(layer)).some((part) => element.contains(part));
 }
 
+/** Large enough to keep a person from scrolling in the box, even if one can look through it. */
+function keepsOut(page: Page, layer: HTMLElement, element: Element): boolean {
+  const box = element.getBoundingClientRect();
+  if (overlapShare(box, layer.getBoundingClientRect()) < 0.5) return false;
+  const { pointerEvents, backgroundColor, backgroundImage } = page.style(layer);
+  return !(pointerEvents === "none" && backgroundImage === "none" && parseColor(backgroundColor)[3] < 0.1) && liesOver(page, layer, element, box);
+}
+
+/** How far the content of a box moves up or to the left at most, and how far the other way. */
+function rangeOf(element: Element, side: "top" | "left", canScroll: boolean): readonly [number, number] {
+  if (!canScroll) return [0, 0];
+  const name = side === "top" ? "scrollTop" : "scrollLeft";
+  const now = element[name];
+  const goTo = (place: number) => {
+    element.scrollTo({ [side]: place, behavior: "instant" });
+    return element[name] - now;
+  };
+  const range = [goTo(-1e7), goTo(1e7)] as const;
+  goTo(now);
+  return range;
+}
+
+/** Texts that move along with a box if one scrolls in it, but not those in another box to scroll. */
+function textsMovedBy(page: Page, element: Element): Text[] {
+  const isHolder = page.style(element).position !== "static" || holdsFixed(element, page.view);
+  const known = new Map<Element, boolean>([[element, true]]);
+  const isMoved = (inner: Element, isLoose: boolean): boolean => {
+    if (inner === element) return !isLoose || isHolder;
+    if (!isLoose && known.has(inner)) return known.get(inner)!;
+    const { position } = page.style(inner);
+    const isOut = position === "fixed" || Math.max(...page.scrollOf(inner)) > 1 || inner.matches(FORM_VALUES);
+    const result = !isOut && isMoved(inner.parentElement!, position === "absolute" || isLoose && position === "static" && !holdsFixed(inner, page.view));
+    if (!isLoose) known.set(inner, result);
+    return result;
+  };
+  return page.texts.filter((text) => element.contains(text) && isMoved(text.parentElement!, false));
+}
+
 /** Gives every box one can scroll the size of its content. */
-function openBoxes(page: Page, doc: Document, pinned: readonly Element[]): Opened {
-  const { isShutDown, owner } = windowOf(doc, page.view);
-  const wide: { readonly box: HTMLElement; readonly right: number }[] = [];
+function openBoxes(page: Page, pinned: readonly Element[]): Opened {
+  const { isShutDown, owner } = windowOf(page.doc, page.view);
+  const wide: { readonly box: HTMLElement; readonly left: number; readonly right: number }[] = [];
   const tall: HTMLElement[] = [];
   const cut: Words = new Map();
   let isUnsure = false;
@@ -358,6 +276,8 @@ function openBoxes(page: Page, doc: Document, pinned: readonly Element[]): Opene
     const { position, zIndex, visibility } = page.style(element);
     return /absolute|fixed|sticky/.test(position) && !zIndex.startsWith("-") && visibility === "visible";
   });
+  // Rules can ask for the height of a box, which is about to change.
+  const asksForHeight = rulesOf(page.doc).some((rule) => rule.constructor.name === "CSSContainerRule" && /height|block-size|ratio|orientation|scroll-state/.test((rule as CSSContainerRule).conditionText));
   for (const element of page.elements.slice(1)) {
     if (element === owner) continue;
     const [down, across] = page.scrollOf(element);
@@ -367,50 +287,77 @@ function openBoxes(page: Page, doc: Document, pinned: readonly Element[]): Opene
     // The boxes around it must show it, too, and so must the window if it does not move.
     const box = element.getBoundingClientRect();
     const frames: HTMLElement[] = [];
-    for (let outer = element.parentElement; outer; outer = outer.parentElement) if (/hidden|clip/.test(page.style(outer).overflow)) frames.push(outer);
+    for (let outer = element.parentElement; outer; outer = outer.parentElement) {
+      const { overflow, contain, clipPath } = page.style(outer);
+      if (/hidden|clip/.test(overflow) || /paint|strict|content/.test(contain)) frames.push(outer);
+      isUnsure ||= isTall && clipPath !== "none";
+    }
     if (!frames.every((outer) => isNoticeable(outer, least) && overlapShare(box, outer.getBoundingClientRect()) >= 0.5)) continue;
     const isHeld = (isShutDown || pinned.some((bar) => bar.contains(element))) && !tall.some((outer) => outer.contains(element));
-    if (isHeld && overlapShare(box, { left: 0, top: 0, right: WINDOW.width, bottom: WINDOW.height }) < 0.5) continue;
+    const area = { left: 0, top: 0, right: WINDOW.width, bottom: WINDOW.height };
+    if (isHeld && overlapShare(box, area) < 0.5) continue;
     if (tall.length + wide.length >= MAX_BOXES) return { tall, wide, cut, isUnsure: true };
-    isUnsure ||= page.style(element).pointerEvents === "none" || layers.some((layer) => !layer.contains(element) && !element.contains(layer) && liesOver(page, doc, layer, element));
+    const { pointerEvents } = page.style(element);
+    isUnsure ||= pointerEvents === "none" || element.closest("[inert]") !== null || page.style(element).getPropertyValue("interactivity") === "inert" || isTall && asksForHeight
+      || layers.some((layer) => !layer.contains(element) && !element.contains(layer) && keepsOut(page, layer, element));
 
     const edges = frames.map((outer) => outer.getBoundingClientRect());
     // Making room for this box must not bring up what is cut off beside it.
     for (const [index, outer] of frames.entries()) {
-      const { left, right, top, bottom } = edges[index]!;
-      const { overflowX, overflowY } = page.style(outer);
-      const [isShutX, isShutY] = [overflowX, overflowY].map((value) => /hidden|clip/.test(value));
+      const edge = edges[index]!;
+      const { overflowX, overflowY, contain } = page.style(outer);
+      const [isShutX, isShutY] = [overflowX, overflowY].map((value) => /hidden|clip/.test(value) || /paint|strict|content/.test(contain));
       const isIn = (text: Text) => {
         for (let inner = text.parentElement; inner && inner !== outer; inner = inner.parentElement) if (inner === element || Math.max(...page.scrollOf(inner)) > 1) return false;
         return outer.contains(text);
       };
-      for (const text of page.texts) if (isIn(text)) page.collect(cut, text, (line) => isShutX! && (line.left >= right || line.right <= left) || isShutY! && (line.top >= bottom || line.bottom <= top));
+      const isOut = isOutside({ left: isShutX ? edge.left : -Infinity, right: isShutX ? edge.right : Infinity, top: isShutY ? edge.top : -Infinity, bottom: isShutY ? edge.bottom : Infinity });
+      for (const text of page.texts) if (isIn(text)) page.collect(cut, text, isOut);
     }
+
+    // Some places in a box stay out of sight however far one scrolls, or something lies in front of them all the time.
+    const inside = { left: box.left + element.clientLeft, top: box.top + element.clientTop, right: box.left + element.clientLeft + element.clientWidth, bottom: box.top + element.clientTop + element.clientHeight };
+    const sight = [...edges, ...(isHeld ? [area] : [])].reduce<Box>(meet, inside);
+    const [up, aside] = [rangeOf(element, "top", isTall), rangeOf(element, "left", isWide)];
+    const isStuck = (line: Box) => {
+      const place = middle(line.left, line.right);
+      return isTrapped(line, [], ...up, sight) || place - aside[1] >= sight.right || place - aside[0] < sight.left;
+    };
+    const covers = page.elements.filter((layer) => {
+      if (layer.contains(element) || element.contains(layer)) return false;
+      const over = meet(layer.getBoundingClientRect(), sight);
+      return !isEmpty(over) && page.style(layer).visibility === "visible" && (isSolid(page.style(layer)) || layer.matches("img,svg,video,canvas,iframe,object,embed")) && liesOver(page, layer, element, over);
+    }).map((layer) => layer.getBoundingClientRect());
+    const moved = textsMovedBy(page, element);
+    for (const text of moved) {
+      page.collect(cut, text, isStuck);
+      isUnsure ||= covers.length > 0 && page.linesOf(text).some((line) => !isStuck(line) && isTrapped(line, covers, ...up, sight));
+    }
+
+    /** Texts behind something that hangs on the boxes around this one, which are about to grow. */
+    const hanging = isTall ? layers.filter((layer) => !layer.contains(element) && !element.contains(layer) && isSolid(page.style(layer))) : [];
+    const isBehind = (layer: Element, text: Text) => !layer.contains(text) && !element.contains(text) && page.linesOf(text).some((line) => overlapShare(line, layer.getBoundingClientRect()) >= 0.5);
+    const behind = hanging.map((layer) => page.texts.filter((text) => isBehind(layer, text)));
+
     if (isTall) {
       tall.push(element);
       heighten(page, element);
+      isUnsure ||= hanging.some((layer, index) => behind[index]!.some((text) => !isBehind(layer, text)));
     }
     if (!isWide) continue;
-    wide.push({ box: element, right: Math.min(box.right, ...edges.map(({ right }) => right)) });
+    wide.push({ box: element, left: Math.max(box.left, ...edges.map(({ left }) => left)), right: Math.min(box.right, ...edges.map(({ right }) => right)) });
     for (const outer of frames) page.pin(outer, { "overflow-x": "visible", "overflow-y": "clip" });
-    page.pin(element, { overflow: "visible", ...atLeast(page, element, "width", element.offsetWidth + element.scrollWidth - element.clientWidth) });
+    // It grows to the side where its content goes on. What stands beside it stays where it is.
+    const more = element.scrollWidth - element.clientWidth;
+    const { direction, marginLeft, marginRight } = page.style(element);
+    page.pin(element, {
+      overflow: "visible", ...atLeast(page, element, "width", element.offsetWidth + more),
+      ...(direction === "rtl" ? { "margin-left": `${px(marginLeft) - more}px` } : { "margin-right": `${px(marginRight) - more}px` }),
+    });
   }
+  // The picture shows every box from its beginning.
+  isUnsure ||= page.elements.slice(1).some((element) => element !== owner && !element.matches(FORM_VALUES) && (Math.abs(element.scrollTop) > 1 || Math.abs(element.scrollLeft) > 1));
   return { tall, wide, cut, isUnsure };
-}
-
-/** The room a box takes up with everything in it, its shadow and its outline. */
-function extentOf(page: Page, element: Element): Box | null {
-  const boxes = [element, ...element.querySelectorAll("*")].flatMap((part): Box[] => {
-    const { left, top, right, bottom, width, height } = part.getBoundingClientRect();
-    const { boxShadow, outlineStyle, outlineWidth, outlineOffset, visibility } = page.style(part);
-    if (visibility !== "visible") return [];
-    const shadow = boxShadow === "none" || boxShadow.includes("inset") ? 0 : (boxShadow.replace(/\([^)]*\)/g, "").match(/-?[\d.]+px/g) ?? []).reduce((sum, value) => sum + Math.abs(px(value)), 0);
-    const edge = Math.max(shadow, outlineStyle === "none" ? 0 : px(outlineWidth) + px(outlineOffset));
-    return edge > 20 || width > 0 && height > 0 ? [{ left: left - edge, top: top - edge, right: right + edge, bottom: bottom + edge }] : [];
-  });
-  if (boxes.length === 0) return null;
-  const pick = (side: keyof Box, choose: (...values: number[]) => number) => boxes.reduce((most, box) => choose(most, box[side]), boxes[0]![side]);
-  return { left: pick("left", Math.min), top: pick("top", Math.min), right: pick("right", Math.max), bottom: pick("bottom", Math.max) };
 }
 
 /**
@@ -419,16 +366,17 @@ function extentOf(page: Page, element: Element): Box | null {
  */
 function holdBars(page: Page, pinned: readonly HTMLElement[], height: number): { readonly bars: Bar[]; readonly isUnsure: boolean } {
   let isUnsure = false;
+  const parts: Box[] = [];
   for (const element of page.elements) {
-    for (const part of ["::before", "::after"]) {
+    for (const part of PARTS) {
       const style = page.style(element, part);
-      if (style.position !== "fixed" || !isMade(style)) continue;
+      if (style.position !== "fixed") continue;
+      const box = partBox(page.view, element, part);
       let isHeld = false;
-      for (let outer: Element | null = element; outer && !isHeld; outer = outer.parentElement) isHeld = holdsFixed(page.style(outer));
-      if (isHeld) continue;
-      const [top, size] = [px(style.top), px(style.height)];
-      if (isFull({ top, bottom: top + size })) page.pin(element, { bottom: "auto", "min-height": `${height}px`, "max-height": "none" }, part);
-      else isUnsure ||= size >= WINDOW.height / 2 || style.boxShadow !== "none" && !style.boxShadow.includes("inset");
+      for (let outer: Element | null = element; outer && !isHeld; outer = outer.parentElement) isHeld = holdsFixed(outer, page.view);
+      if (isHeld || !box) continue;
+      if (isFull({ top: px(style.top), bottom: px(style.top) + px(style.height) })) page.pin(element, { bottom: "auto", "min-height": `${height}px`, "max-height": "none" }, part);
+      else if (isSolid(style) && !style.zIndex.startsWith("-")) parts.push(box);
     }
   }
   const bars: Bar[] = [];
@@ -447,60 +395,17 @@ function holdBars(page: Page, pinned: readonly HTMLElement[], height: number): {
     page.pin(element, { top: page.style(element).top, bottom: "auto" });
     for (const layer of layers) if (layer.getBoundingClientRect().height < height) page.pin(layer, atLeast(page, layer, "height", height));
   }
+  // Parts cannot be taken out of the picture one by one.
+  const covers = [...parts, ...(parts.length > 0 ? bars.map(({ box }) => box) : [])];
+  isUnsure ||= parts.length > 0 && page.texts.some((text) => !pinned.some((bar) => bar.contains(text)) && page.linesOf(text).some((line) => isTrapped(line, covers, ...wayOf(line, height))));
   return { bars, isUnsure };
 }
 
-function holdsFixed(style: CSSStyleDeclaration): boolean {
-  const { transform, translate, rotate, scale, perspective, filter, backdropFilter, contain, willChange } = style;
-  return [transform, translate, rotate, scale, perspective, filter, backdropFilter].some((value) => value && value !== "none")
-    || /paint|layout|strict|content/.test(contain) || HOLDS_FIXED.test(willChange);
-}
-
-/** What is in it is turned in one space with it. Several other settings make a box flat again. */
-function sharesSpace(element: Element, view: Window): boolean {
-  const { transformStyle, overflowX, overflowY, opacity, filter, clip, clipPath, isolation, maskImage, mixBlendMode, contain, willChange } = view.getComputedStyle(element);
-  return transformStyle === "preserve-3d" && overflowX === "visible" && overflowY === "visible" && Number(opacity) === 1 && clip === "auto" && isolation === "auto"
-    && mixBlendMode === "normal" && [filter, clipPath, maskImage].every((value) => !value || value === "none") && !/paint|strict|content/.test(contain) && !/opacity|filter|mask|clip/.test(willChange);
-}
-
-/** How an element is turned in space, together with the boxes around it that share the same space. */
-function spaceOf(element: Element, view: Window): DOMMatrix {
-  const { transform, rotate, scale, translate } = view.getComputedStyle(element);
-  const turn = rotate.split(" ");
-  const parts = [
-    /^\S+ \S+ \S/.test(translate) ? `translateZ(${translate.split(" ")[2]!})` : "",
-    rotate === "none" ? "" : turn.length === 1 ? `rotate(${rotate})` : turn.length === 2 ? `rotate${turn[0]!.toUpperCase()}(${turn[1]!})` : `rotate3d(${turn.join(",")})`,
-    scale === "none" ? "" : `scale3d(${[...scale.split(" "), ...(scale.includes(" ") ? [] : [scale]), "1"].slice(0, 3).join(",")})`,
-    transform === "none" ? "" : transform,
-  ];
-  const own = new DOMMatrix(parts.join(" ").trim() || "none");
-  const outer = element.parentElement;
-  return outer && sharesSpace(outer, view) ? spaceOf(outer, view).multiply(own) : own;
-}
-
-/** True if letters in it lean so far that they turn into lines. */
-function isSlanted(element: Element, view: Window): boolean {
-  let all = new DOMMatrix();
-  for (let outer: Element | null = element; outer; outer = outer.parentElement) {
-    const { transform } = view.getComputedStyle(outer);
-    if (transform !== "none") all = new DOMMatrix(transform).multiply(all);
-  }
-  return Math.abs(all.a * all.d - all.b * all.c) < 0.35 * Math.hypot(all.a, all.b) * Math.hypot(all.c, all.d);
-}
-
-function showsBack(element: Element, view: Window): boolean {
-  const m = spaceOf(element, view);
-  const face = m.m11 * m.m22 - m.m12 * m.m21;
-  const volume = m.m31 * (m.m12 * m.m23 - m.m13 * m.m22) - m.m32 * (m.m11 * m.m23 - m.m13 * m.m21) + m.m33 * face;
-  return face * volume < 0;
-}
-
-/** Values that make a box, with its padding and border, at least as large as this. */
-function atLeast(page: Page, element: Element, side: "width" | "height", size: number): Values {
-  const style = page.style(element);
-  const edges = side === "height" ? ["top", "bottom"] : ["left", "right"];
-  const frame = style.boxSizing === "border-box" ? 0 : edges.reduce((sum, edge) => sum + px(style.getPropertyValue(`padding-${edge}`)) + px(style.getPropertyValue(`border-${edge}-width`)), 0);
-  return { [`max-${side}`]: "none", [`min-${side}`]: `${size - frame}px` };
+/** How far the page is moved up while a line is in the window, at least and at most. */
+export function wayOf({ top, bottom }: Box, height: number): readonly [number, number] {
+  const way = Math.max(0, height - WINDOW.height);
+  const first = Math.min(way, Math.max(0, bottom - WINDOW.height));
+  return [first, Math.max(first, Math.min(way, top))];
 }
 
 /** Makes a box as high as its content, and the boxes around it higher by as much as they need for that. */

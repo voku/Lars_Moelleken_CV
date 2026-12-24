@@ -1,4 +1,6 @@
-import { rulesOf } from "./htmlFrame";
+import { liftedIn } from "./htmlMotion";
+import { frameOf, px } from "./htmlPage";
+import { rulesOf } from "./htmlSelectors";
 import { parseColor } from "./visibility";
 
 /**
@@ -8,6 +10,7 @@ import { parseColor } from "./visibility";
  */
 
 const HTML = "http://www.w3.org/1999/xhtml";
+const SVG = "http://www.w3.org/2000/svg";
 const MATH = "http://www.w3.org/1998/Math/MathML";
 /** The same values under a second name, for other directions of writing. */
 const LOGICAL = /^(?:(?:min-|max-)?(?:inline|block)-size$|(?:margin|padding|border|inset)-(?:inline|block)|border-(?:start|end)-(?:start|end)|overflow-(?:inline|block)|contain-intrinsic-(?:inline|block))/;
@@ -35,6 +38,9 @@ export const clean = (text: string): string =>
 
 /** Boxes in the page have sizes in steps of a 64th pixel. Written down they are rounded, and a word too wide by that breaks the line. */
 const exact = (value: string): string => value.replace(/-?[\d.]+(?=px)/g, (size) => String(Math.round(Number(size) * 64) / 64));
+
+/** An element has these from what is around it if no rule says something else. */
+const INHERITED = /^(?:color|font|letter|word|line|text-(?:transform|shadow|align|indent)|white-space|-webkit-text)/;
 
 type Part = "::before" | "::after" | "::first-letter" | "::first-line" | "::marker" | "::details-content";
 
@@ -72,12 +78,13 @@ class Values {
   }
 
   /** `isShared` is for parts of an icon, which look like the place where the icon is used. */
-  #read(element: Element, part: Part | null, isShared = false): string {
+  #read(element: Element, part: Part | null, isShared = false, isLifted = false): string {
     const style = this.view.getComputedStyle(element, part);
     const { color } = style;
     let text = "";
     for (const name of this.#names) {
-      if (isShared && TAKEN_OVER.test(name)) continue;
+      // The content of a `<details>` is as large as what is in it.
+      if (isShared && TAKEN_OVER.test(name) || part === "::details-content" && /width|height$/.test(name)) continue;
       let value = this.#valueOf(name, style, part ? null : element);
       const line = LINE_WIDTH.exec(name);
       // In old files, a part of a height counts even if nobody said of what.
@@ -91,12 +98,14 @@ class Values {
     if (display) text += `display:${display};`;
     const { transform, rotate, scale, perspective, offsetPath } = style;
     if ([transform, rotate, scale, perspective, offsetPath].some((value) => value && value !== "none")) text += `transform-origin:${style.transformOrigin};perspective-origin:${style.perspectiveOrigin};`;
+    // Something that fades in lies in front of its neighbours, even after it has come to rest. So does what can move over to the next page.
+    if (isLifted || element.parentElement && !/^(?:none)?$/.test(style.getPropertyValue("view-transition-name"))) text += "isolation:isolate;";
     return text;
   }
 
   /** Names of the rules for an element and its parts. `more` comes last and wins. */
-  classesOf(element: Element, isShared: boolean, more: string): string {
-    const text = this.#read(element, null, isShared) + more;
+  classesOf(element: Element, isShared: boolean, lifted: ReadonlySet<string> | undefined, more: string): string {
+    const text = this.#read(element, null, isShared, lifted?.has("")) + more;
     let name = this.#classes.get(text);
     if (!name) this.#classes.set(text, name = `${this.prefix}${this.#classes.size}`);
     const names = [isShared ? "" : this.prefix, name];
@@ -107,7 +116,7 @@ class Values {
     };
     if (element.namespaceURI !== HTML) return names.join(" ").trim();
     for (const part of ["::before", "::after"] as const) {
-      if (!/^(?:none|normal)$/.test(this.view.getComputedStyle(element, part).content)) addPart(part, `all:initial;${this.#read(element, part)}`);
+      if (!/^(?:none|normal)$/.test(this.view.getComputedStyle(element, part).content)) addPart(part, `all:initial;${this.#read(element, part, false, lifted?.has(part))}`);
     }
     const { display } = this.view.getComputedStyle(element);
     if (display.includes("list-item")) addPart("::marker", this.#differences(element, "::marker"));
@@ -120,13 +129,34 @@ class Values {
     return names.join(" ");
   }
 
+  /**
+   * What an element takes over from the block around it looks different in the first line if a rule says so. Finds
+   * for each element the values that it takes over from a block with such a rule.
+   */
+  takenOver(): ReadonlyMap<Element, string> {
+    const found = new Map<Element, string>();
+    if (!this.#hasLetterRules) return found;
+    for (const block of this.doc.body.querySelectorAll<HTMLElement>("*")) {
+      const names = [...this.#differences(block, "::first-line").matchAll(/([\w-]+):([^;]*);/g)].filter(([, name]) => INHERITED.test(name!));
+      if (names.length === 0 || block.namespaceURI !== HTML || block.childElementCount === 0) continue;
+      const inside = [...block.querySelectorAll("*")];
+      for (const [, name, value] of names) {
+        const before = [block.style.getPropertyValue(name!), block.style.getPropertyPriority(name!)] as const;
+        const known = inside.map((element) => this.view.getComputedStyle(element).getPropertyValue(name!));
+        block.style.setProperty(name!, value!, "important");
+        for (const [index, element] of inside.entries()) if (this.view.getComputedStyle(element).getPropertyValue(name!) !== known[index]) found.set(element, `${found.get(element) ?? ""}${name!}:inherit;`);
+        block.style.setProperty(name!, ...before);
+      }
+    }
+    return found;
+  }
+
   /** Parts that look like their element unless a rule says something else. */
   #differences(element: Element, part: Part): string {
     const [own, other] = [this.view.getComputedStyle(element), this.view.getComputedStyle(element, part)];
     return this.#names.flatMap((name) => {
       const value = other.getPropertyValue(name);
-      const isInherited = /^(?:color|font|letter|word|line|text-(?:transform|shadow|align|indent)|white-space|-webkit-text)/.test(name);
-      const isUsual = value === own.getPropertyValue(name) || (LIKE_TEXT.test(name) ? value === other.color : !isInherited && value === this.#initial.get(name));
+      const isUsual = value === own.getPropertyValue(name) || (LIKE_TEXT.test(name) ? value === other.color : !INHERITED.test(name) && value === this.#initial.get(name));
       return isUsual || value === "" || /^(?:display|width|height|(?:min|max)-(?:width|height)|unicode-bidi)$/.test(name) ? [] : [`${name}:${value};`];
     }).join("");
   }
@@ -134,9 +164,12 @@ class Values {
   /** Everything the copy needs of rules: the values, and the fonts of the page. */
   rules(): string {
     const { prefix } = this;
+    const { CSSMediaRule, CSSSupportsRule, CSS } = this.view as unknown as typeof globalThis;
     const isInUse = (rule: CSSRule): boolean => {
-      for (let outer = rule.parentRule; outer; outer = outer.parentRule) if (outer instanceof (this.view as unknown as typeof globalThis).CSSMediaRule && !this.view.matchMedia(outer.conditionText).matches) return false;
-      return true;
+      for (let outer = rule.parentRule; outer; outer = outer.parentRule) {
+        if (outer instanceof CSSMediaRule && !this.view.matchMedia(outer.conditionText).matches || outer instanceof CSSSupportsRule && !CSS.supports(outer.conditionText)) return false;
+      }
+      return this.view.matchMedia(rule.parentStyleSheet!.media.mediaText).matches;
     };
     const kept = rulesOf(this.doc).filter((rule) => /^CSS(?:FontFace|FontPaletteValues|FontFeatureValues|CounterStyle)Rule$/.test(rule.constructor.name) && isInUse(rule)).map(({ cssText }) => cssText);
     return [
@@ -155,28 +188,32 @@ class Values {
 function squeezedMargins(doc: Document, view: Window): ReadonlyMap<Element, string> {
   const found = new Map<Element, string>();
   if (doc.compatMode !== "BackCompat") return found;
-  const top = doc.documentElement.getBoundingClientRect().top;
-  for (const box of [doc.body, ...doc.body.querySelectorAll("td,th")]) {
-    const { borderTopWidth, borderBottomWidth, paddingTop, paddingBottom } = view.getComputedStyle(box);
-    const frame = box.getBoundingClientRect();
-    const edges = [["Top", box === doc.body ? top : frame.top + Number.parseFloat(borderTopWidth) + Number.parseFloat(paddingTop)],
-      ["Bottom", frame.bottom - Number.parseFloat(borderBottomWidth) - Number.parseFloat(paddingBottom)]] as const;
-    for (const [side, edge] of box === doc.body ? edges.slice(0, 1) : edges) {
-      for (let inner: Element | undefined = box; inner;) {
-        const nodes: Node[] = [...inner.childNodes].filter((node) => node.nodeType === Node.ELEMENT_NODE ? (node as Element).getClientRects().length > 0 : /\S/.test(node.nodeValue ?? ""));
-        const next = nodes.at(side === "Top" ? 0 : -1);
-        inner = next instanceof (view as unknown as typeof globalThis).HTMLElement ? next : undefined;
-        if (!inner) break;
-        const style = view.getComputedStyle(inner);
-        if (!/^(?:block|list-item)$/.test(style.display) || style.float !== "none" || /absolute|fixed/.test(style.position)) break;
-        const margin = Number.parseFloat(style[`margin${side}`]);
-        const box = inner.getBoundingClientRect();
-        const room = Math.max(0, side === "Top" ? box.top - edge : edge - box.bottom);
-        if (margin > room + 0.5) found.set(inner, `${found.get(inner) ?? ""}margin-${side.toLowerCase()}:${room}px;`);
-        if (Number.parseFloat(style[`padding${side}`]) > 0 || Number.parseFloat(style[`border${side}Width`]) > 0) break;
-      }
+  const cells = [...doc.body.querySelectorAll<HTMLElement>("td,th")];
+  const lookAt = (box: HTMLElement, side: "Top" | "Bottom") => {
+    const [padding, border] = [px(view.getComputedStyle(box)[`padding${side}`]), px(view.getComputedStyle(box)[`border${side}Width`])];
+    const frame = (box === doc.body && padding + border === 0 ? doc.documentElement : box).getBoundingClientRect();
+    const edge = side === "Top" ? frame.top + border + padding : frame.bottom - border - padding;
+    for (let inner: Element = box; ;) {
+      const nodes: Node[] = [...inner.childNodes].filter((node) => (node.nodeType === Node.ELEMENT_NODE ? (node as Element).getClientRects().length > 0 : /\S/.test(node.nodeValue ?? "")));
+      const next = nodes.at(side === "Top" ? 0 : -1);
+      if (!(next instanceof (view as unknown as typeof globalThis).HTMLElement)) return;
+      inner = next;
+      const style = view.getComputedStyle(inner);
+      if (!/^(?:block|list-item|flex|grid|table|flow-root)$/.test(style.display) || style.float !== "none" || /absolute|fixed/.test(style.position)) return;
+      const { top, bottom } = inner.getBoundingClientRect();
+      const room = Math.max(0, side === "Top" ? top - edge : edge - bottom);
+      if (px(style[`margin${side}`]) > room + 0.5) found.set(inner, `${found.get(inner) ?? ""}margin-${side.toLowerCase()}:${room}px;`);
+      if (px(style[`padding${side}`]) > 0 || px(style[`border${side}Width`]) > 0 || !/^(?:block|list-item)$/.test(style.display)) return;
     }
+  };
+  lookAt(doc.body, "Top");
+  // In a cell with room to spare, the room on the other side says nothing.
+  const places = cells.map(({ style }) => [style.getPropertyValue("vertical-align"), style.getPropertyPriority("vertical-align")] as const);
+  for (const side of ["Top", "Bottom"] as const) {
+    for (const { style } of cells) style.setProperty("vertical-align", side.toLowerCase(), "important");
+    for (const cell of cells) lookAt(cell, side);
   }
+  for (const [index, { style }] of cells.entries()) style.setProperty("vertical-align", ...places[index]!);
   return found;
 }
 
@@ -205,56 +242,89 @@ export function copyPage(doc: Document, view: Window, texts: ReadonlySet<Text>, 
   const values = new Values(doc, view, name);
   const twins = new Map<Element, HTMLElement>();
   const markers = new Map<Text, Element>();
-  // Something that fades in lies in front of its neighbours, even after it has come to rest.
-  const moved = new Set(doc.getAnimations().map(({ effect }) => (effect as KeyframeEffect | null)?.target));
-
+  const lifted = liftedIn(doc);
+  const takenOver = values.takenOver();
   const margins = squeezedMargins(doc, view);
   const isOld = doc.compatMode === "BackCompat";
+  const range = doc.createRange();
+  /** Gives its line a height. A space between two words or buttons does that, too. */
+  const isFilled = (node: Node): boolean => {
+    if (node.nodeType !== Node.TEXT_NODE) return (node as Element).localName === "br";
+    range.selectNodeContents(node);
+    return [...range.getClientRects()].some(({ width }) => width > 0);
+  };
+
+  /** The end of a line gives it a height only if nothing else stands in it. One that goes on below a box beside it does not. */
+  const isEmptyLine = (node: Node): boolean => {
+    if ((node as Element).localName !== "br" || view.getComputedStyle(node as Element).clear !== "none") return false;
+    let before = node.previousSibling;
+    while (before && !isFilled(before) && (before.nodeType !== Node.ELEMENT_NODE || (before as Element).getClientRects().length === 0)) before = before.previousSibling;
+    return !before || before.nodeType === Node.ELEMENT_NODE && ((before as Element).localName === "br" || !/^(?:inline|contents|ruby)/.test(view.getComputedStyle(before as Element).display));
+  };
 
   const copyOf = (element: Element, isShared: boolean): Element | null => {
     const isHtml = element.namespaceURI === HTML;
     const style = view.getComputedStyle(element);
-    if (isHtml && style.display === "none" && !element.querySelector("svg") && !element.closest("select,datalist")) return null;
+    if (isHtml && style.display === "none" && !element.querySelector("svg") && !element.closest("select,datalist")) {
+      // A drawing finds its parts by name, and takes the first one it finds.
+      const names = [element, ...element.querySelectorAll("[id]")].filter(({ id }) => id !== "");
+      if (names.length === 0) return null;
+      const rest = doc.createElementNS(HTML, "div");
+      rest.setAttribute("style", "display:none");
+      for (const { id } of names) rest.append(Object.assign(doc.createElementNS(HTML, "div"), { id: clean(id) }));
+      return rest;
+    }
     const isForeign = isHtml && element.matches(FOREIGN);
     const isPlain = isHtml && PLAIN.test(element.localName) || isForeign || /[^\w.-]/.test(element.localName);
     const twin = doc.createElementNS(element.namespaceURI, isPlain ? "div" : element.localName);
+    // Its rules have done their work. In the picture they could find something else.
+    if (!isHtml && /^(?:style|script)$/.test(element.localName)) return null;
     for (const { name: key, value, namespaceURI } of element.attributes) {
       if (LOST_ATTRIBUTE.test(key) && !(isShared && key === "style")) continue;
       if (namespaceURI) twin.setAttributeNS(namespaceURI, key, clean(value));
       // Names that only HTML allows would spoil the picture.
       else if (/^(?!xmlns$)[A-Za-z_][\w.-]*$/.test(key)) twin.setAttribute(key, clean(value));
     }
-    let more = moved.has(element) ? "isolation:isolate;" : "";
+    let more = "";
     if (element === doc.documentElement && style.display === "block") more += "display:flow-root;";
-    more += margins.get(element) ?? "";
-    // In old files, a line is only as high as what stands in it.
-    if (isOld && isHtml && /^(?:block|table-cell)$/.test(style.display) && ![...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && /\S/.test(node.nodeValue!))) {
+    more += `${margins.get(element) ?? ""}${takenOver.get(element) ?? ""}`;
+    const isBlock = isHtml && /^(?:block|table-cell)$/.test(style.display);
+    if (isOld && isBlock) {
+      // In old files, a line is only as high as what stands in it.
       more += "line-height:0;";
-      if ([...element.children].every((part) => !/\S/.test(part.textContent!) || !/^(?:inline|contents|ruby)/.test(view.getComputedStyle(part).display))) more += "font-size:0;";
+      if (![...element.childNodes].some(isFilled) && [...element.children].every((part) => !/\S/.test(part.textContent!) || !/^(?:inline|contents|ruby)/.test(view.getComputedStyle(part).display))) more += "font-size:0;";
+      if (element === doc.body) more += `min-height:${element.getBoundingClientRect().height - frameOf(style, "height")}px;`;
     }
     // Lines across the direction of the page end where the window ends, if nothing else holds them.
     const isAcross = isHtml && element.parentElement !== null && style.writingMode.slice(0, 4) !== view.getComputedStyle(element.parentElement).writingMode.slice(0, 4);
     if ((isAcross || isForeign || element.localName === "img") && /px$/.test(style.width)) more += `width:${exact(style.width)};height:${exact(style.height)};`;
     if (isForeign && style.display === "inline") more += "display:inline-block;";
     if (isHtml && element.localName === "img" && (element as HTMLImageElement).currentSrc) twin.setAttribute("src", (element as HTMLImageElement).currentSrc);
-    twin.setAttribute("class", values.classesOf(element, isShared, more));
+    twin.setAttribute("class", values.classesOf(element, isShared, lifted.get(element), more));
     twins.set(element, twin as HTMLElement);
     if (isForeign) return twin;
     for (const node of element.childNodes) {
       if (node.nodeType === Node.ELEMENT_NODE) {
         const inner = copyOf(node as Element, isShared || /^(?:symbol|defs)$/.test(element.localName) && !isHtml);
-        if (inner) twin.append(inner);
+        if (inner && isOld && isBlock && isEmptyLine(node)) {
+          const line = doc.createElement(name);
+          line.style.cssText = `display:inline!important;line-height:${style.lineHeight}!important`;
+          line.append(inner);
+          twin.append(line);
+        } else if (inner) twin.append(inner);
       } else if (node.nodeType === Node.TEXT_NODE) {
         const copy = doc.createTextNode(clean((node as Text).data));
-        if (!texts.has(node as Text)) {
+        const isRead = texts.has(node as Text);
+        if (!isRead && !(isOld && isBlock && isFilled(node))) {
           twin.append(copy);
           continue;
         }
         // An element inside a sign of a formula would change its place.
-        const marker = element.namespaceURI === MATH ? twin : doc.createElement(name);
+        const marker = element.namespaceURI === MATH ? twin : element.namespaceURI === SVG ? doc.createElementNS(SVG, "tspan") : doc.createElement(name);
         marker.append(copy);
+        if (isOld && isBlock) (marker as HTMLElement).style.setProperty("line-height", style.lineHeight, "important");
         if (marker !== twin) twin.append(marker);
-        markers.set(node as Text, marker);
+        if (isRead) markers.set(node as Text, marker);
       }
     }
     return twin;

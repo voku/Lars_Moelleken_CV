@@ -1,6 +1,7 @@
 import { copyPage, type PageCopy } from "./htmlCopy";
 import { boxesIn, cutWords, MAX_RIGHT, partsOf, WINDOW, withFrame } from "./htmlFrame";
-import { passesOn, windowOf } from "./htmlSettle";
+import { passesOn, px, windowOf } from "./htmlPage";
+import { drawnSize } from "./htmlSpace";
 import { planRounds, standOut, type Box, type Picture } from "./ink";
 import { parseColor } from "./visibility";
 
@@ -47,7 +48,8 @@ export interface Passage {
 
 export type Print = "clear" | "faint" | "cut" | "tiny" | "none";
 
-const MARKER_STYLE = "all:inherit!important;direction:inherit!important;display:contents!important";
+/** What makes a box larger counts only once. */
+const MARKER_STYLE = "all:inherit!important;direction:inherit!important;display:contents!important;zoom:1!important";
 
 /** Part of the page that is drawn at once. */
 interface Sheet {
@@ -178,14 +180,15 @@ function layerOf(doc: Document, view: Window, owner: HTMLElement): string {
   // A fixed picture moves along with the window.
   const isFixed = own.backgroundAttachment === "fixed";
   const area = isFixed ? { left: 0, top: 0, right: WINDOW.width, bottom: WINDOW.height } : box;
-  const width = 2 * WINDOW.width;
+  // Some pages go on to the left or to the right of the window.
+  const width = 3 * WINDOW.width;
   const height = Math.max(MAX_HEIGHT, box.bottom);
   return written({
     ...Object.fromEntries(["color", "image", "size", "position", "blend-mode", "repeat"].map((name) => [`background-${name}`, own.getPropertyValue(`background-${name}`)])),
     ...(isFixed ? { "background-repeat": "repeat" } : {}),
     "background-origin": "content-box", "background-clip": "border-box", filter, opacity,
-    position: "absolute", left: 0, top: 0, "z-index": -2147483647, "box-sizing": "border-box", width: `${width}px`, height: `${height}px`,
-    padding: [area.top, width - area.right, height - area.bottom, area.left].map((edge) => `${Math.max(0, edge)}px`).join(" "),
+    position: "absolute", left: `${-WINDOW.width}px`, top: 0, "z-index": -2147483647, "box-sizing": "border-box", width: `${width}px`, height: `${height}px`,
+    padding: [area.top, 2 * WINDOW.width - area.right, height - area.bottom, WINDOW.width + area.left].map((edge) => `${Math.max(0, edge)}px`).join(" "),
   });
 }
 
@@ -244,11 +247,15 @@ class InkMeter {
     return known;
   }
 
-  expect(text: string, style: CSSStyleDeclaration, lineHeight: number): { readonly ink: number; readonly rows: number } {
-    const size = Math.min(100, Number.parseFloat(style.fontSize) || 16);
+  /** `drawn` is the size of the letters after all changes of the boxes around them. */
+  expect(text: string, style: CSSStyleDeclaration, lineHeight: number, drawn: number): { readonly ink: number; readonly rows: number } {
+    const full = px(style.fontSize) || 16;
+    const size = Math.min(100, full);
     const font = `${style.fontStyle} ${style.fontWeight} ${size}px ${style.fontFamily}`;
     const shown = style.textTransform === "uppercase" ? text.toUpperCase() : text;
-    const key = `${font}|${shown}`;
+    // Of letters with an outline or a shadow, the outline is enough. Their inside can have the colour of the paper.
+    const outline = px(style.webkitTextStrokeWidth) > 0 ? px(style.webkitTextStrokeWidth) * size / full : style.textShadow === "none" ? 0 : size / full;
+    const key = `${font}|${outline}|${shown}`;
     let entry = this.#known.get(key);
     if (!entry) {
       const context = this.#context;
@@ -259,24 +266,31 @@ class InkMeter {
       const up = Math.ceil(actualBoundingBoxAscent) + 2;
       const right = Math.max(1, Math.min(width, Math.ceil((advance + 8) * SCALE)));
       const rowCount = Math.max(1, Math.min(height, (up + Math.ceil(actualBoundingBoxDescent) + 2) * SCALE));
-      context.clearRect(0, 0, right, rowCount);
-      context.fillText(shown, 4, up);
-      const { data } = context.getImageData(0, 0, right, rowCount);
-      let ink = 0;
-      let first = -1;
-      let last = -1;
-      for (let index = 3; index < data.length; index += 4) {
-        if (data[index]! < 153) continue;
-        ink += 1;
-        last = Math.floor(index / 4 / right);
-        if (first === -1) first = last;
+      const measure = (draw: () => void) => {
+        context.clearRect(0, 0, right, rowCount);
+        draw();
+        const { data } = context.getImageData(0, 0, right, rowCount);
+        let ink = 0;
+        let first = -1;
+        let last = -1;
+        for (let index = 3; index < data.length; index += 4) {
+          if (data[index]! < 153) continue;
+          ink += 1;
+          last = Math.floor(index / 4 / right);
+          if (first === -1) first = last;
+        }
+        return { ink, rows: last - first + 1 };
+      };
+      entry = { ...measure(() => context.fillText(shown, 4, up)), height: fontBoundingBoxAscent + fontBoundingBoxDescent };
+      if (outline > 0) {
+        context.lineWidth = outline;
+        entry = { ...entry, ink: Math.min(entry.ink, measure(() => context.strokeText(shown, 4, up)).ink) };
       }
-      entry = { ink, rows: last - first + 1, height: fontBoundingBoxAscent + fontBoundingBoxDescent };
       this.#known.set(key, entry);
     }
     // Text shrunk by a transform has less ink. A turned line has a higher box, which says nothing about its size.
-    const shrink = Math.min(1, lineHeight / (entry.height || 1));
-    return { ink: entry.ink * shrink ** 2, rows: entry.rows * shrink };
+    const by = Math.min(drawn / size, lineHeight / (entry.height || 1));
+    return { ink: entry.ink * by ** 2, rows: entry.rows * by };
   }
 }
 
@@ -311,6 +325,12 @@ function reachOf(element: Element, view: Window): number {
 }
 
 const grown = ({ left, top, right, bottom }: Box, by: number): Box => ({ left: left - by, top: top - by, right: right + by, bottom: bottom + by });
+
+/** Height of a first letter that a rule makes as high as several lines. The browser gives it the box of a small one. */
+function capOf(element: Element, view: Window): number {
+  const lines = Number.parseFloat(view.getComputedStyle(element, "::first-letter").getPropertyValue("initial-letter")) || 0;
+  return lines * 2 * px(view.getComputedStyle(element).fontSize);
+}
 
 /** What a piece of text changes in one sheet. */
 class Trace {
@@ -373,20 +393,20 @@ class Trace {
 /** Finds out what is left of each word in the drawn page. */
 export async function printsOf(doc: Document, drawing: Drawing, passages: readonly Passage[], changes: Changes = {}): Promise<Prints> {
   const view = doc.defaultView!;
-  const isDrawn = ({ left, top, right, bottom }: Box) => right > 0 && left < MAX_RIGHT && bottom > 0 && top < MAX_HEIGHT;
+  const isDrawn = ({ left, top, right, bottom }: Box) => right > WINDOW.width - MAX_RIGHT && left < MAX_RIGHT && bottom > 0 && top < MAX_HEIGHT;
   const misplaced = await drawing.misplaced();
   /** Height of a line of the font. The box of a turned line says nothing about it. */
-  const sizes = passages.map(({ element }) => Number.parseFloat(view.getComputedStyle(element).fontSize) * 1.15);
+  const sizes = passages.map(({ element }) => drawnSize(element, view) * 1.15);
   const reach = passages.map(({ element }) => reachOf(element, view));
   const rounds = planRounds(passages.map(({ words }, id) => ({ id, boxes: words.flatMap(({ boxes }) => boxes.map((box) => (reach[id]! > 2 ? grown(box, reach[id]!) : core(box)))).filter(isDrawn) })), MAX_ROUNDS);
-  const isAside = ({ right }: Box) => right > WINDOW.width;
-  /** Numbers of the sheets with these texts. Odd ones lie to the right of the window. */
+  /** Numbers of the sheets with these texts. Of three in a row, one shows the window, one what is right of it, and one what is left of it. */
   const sheetsOf = (ids: readonly number[]) => new Set(ids.flatMap((id) => passages[id]!.words.flatMap(({ boxes }) => boxes.filter(isDrawn).flatMap((box) =>
-    [Math.floor(Math.max(0, box.top) / SHEET), Math.min(MAX_HEIGHT / SHEET - 1, Math.floor(box.bottom / SHEET))].flatMap((row) => (isAside(box) ? [row * 2, row * 2 + 1] : [row * 2]))))));
+    [Math.floor(Math.max(0, box.top) / SHEET), Math.min(MAX_HEIGHT / SHEET - 1, Math.floor(box.bottom / SHEET))]
+      .flatMap((row) => [row * 3, ...(box.right > WINDOW.width ? [row * 3 + 1] : []), ...(box.left < 0 ? [row * 3 + 2] : [])])))));
   const lowest = passages.flatMap(({ words }) => words.flatMap(({ boxes }) => boxes.filter(isDrawn).map(({ bottom }) => Math.ceil(bottom)))).reduce((most, bottom) => Math.max(most, bottom), 1);
   const sheetAt = (number: number): Sheet => {
-    const top = Math.floor(number / 2) * SHEET;
-    return { left: (number % 2) * WINDOW.width, top, height: Math.max(1, Math.min(SHEET, lowest + 40 - top)) };
+    const top = Math.floor(number / 3) * SHEET;
+    return { left: [0, WINDOW.width, -WINDOW.width][number % 3]!, top, height: Math.max(1, Math.min(SHEET, lowest + 40 - top)) };
   };
   const complete = drawing.svg([], changes);
   const tallies = new Map<Word, Tally>();
@@ -409,7 +429,7 @@ export async function printsOf(doc: Document, drawing: Drawing, passages: readon
           for (const box of word.boxes) trace.add(tally, box, Math.min(box.bottom - box.top, sizes[id]!) >= LARGE_FONT_PX);
         }
       }
-      for (const id of round) for (const { boxes } of passages[id]!.words) for (const box of boxes) trace.wipe(grown(box, reach[id]! + (box.bottom - box.top) / 2));
+      for (const id of round) for (const { boxes } of passages[id]!.words) for (const box of boxes) trace.wipe(grown(box, reach[id]! + capOf(passages[id]!.element, view) + (box.bottom - box.top) / 2));
       stray += trace.count;
     }
   }
@@ -424,7 +444,7 @@ export async function printsOf(doc: Document, drawing: Drawing, passages: readon
       if (!word.boxes.some(isDrawn)) return null;
       if (!tally || misplaced.has(word)) return "unknown";
       const element = inWord.get(word)!;
-      const { ink, rows } = meter.expect(word.text, view.getComputedStyle(element), Math.max(...word.boxes.map(({ top, bottom }) => bottom - top)));
+      const { ink, rows } = meter.expect(word.text, view.getComputedStyle(element), Math.max(...word.boxes.map(({ top, bottom }) => bottom - top)), drawnSize(element, view));
       if ([...word.text].length > 1 && tally.clear > tally.room * MAX_FILL) return reachOf(element, view) > 2 ? "unknown" : "cut";
       if (tally.clear > 0 && tally.clear >= ink * MIN_INK && tally.rows >= rows * MIN_HEIGHT) {
         if (meter.isBlurred(view.getComputedStyle(element))) return "unknown";

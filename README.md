@@ -22,8 +22,9 @@ It reads PDF, HTML and text files. On the website everything runs in the browser
 - **Own requirements:** for each one, the tool lists the readable lines that mention it. If you like, a language model picks the best of
   these lines. It sees nothing else and can only answer with a line number. There is no grade.
 
-It does not notice lies, fonts that are encoded wrong on purpose, or text inside pictures. The report names what it could not check. The tests
-run in Chromium. Firefox and Safari have not been tried.
+It does not notice lies, fonts that are encoded wrong on purpose, or text inside pictures. The report names what it could not check. Whoever
+knows the check well can still get past it, so "nothing found" is a good sign and no proof. The tests run in Chromium. Firefox and Safari have
+not been tried.
 
 ### Command line
 

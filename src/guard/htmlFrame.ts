@@ -45,14 +45,8 @@ export async function partsOf(doc: Document): Promise<void> {
 /** Height of all that one can scroll through. */
 export const heightOf = (doc: Document): number => (doc.scrollingElement ?? doc.documentElement).scrollHeight;
 
-/** All rules of the page, with those inside other rules. */
-export function rulesOf(doc: Document): CSSRule[] {
-  const inner = (rules: CSSRuleList): CSSRule[] => [...rules].flatMap((rule) => [rule, ...("cssRules" in rule ? inner(rule.cssRules as CSSRuleList) : [])]);
-  return [...doc.styleSheets].flatMap((sheet) => inner(sheet.cssRules));
-}
-
-/** Cuts a text into words. Long runs without a space, as in Japanese, are cut as well. */
-export const cutWords = (text: string): RegExpStringIterator<RegExpExecArray> => text.matchAll(/\S{1,24}/gu);
+/** Cuts a text into words. Long ones, and runs without a space as in Japanese, are cut as well. */
+export const cutWords = (text: string): RegExpStringIterator<RegExpExecArray> => text.matchAll(/\S{1,12}/gu);
 
 /** Finds the boxes of a piece of text on its page. */
 export function boxesIn(range: Range, node: Text, start = 0, length = node.length): Box[] {

@@ -19,6 +19,11 @@ const MIN_CONTRAST = 1.6;
 const FAINT_CONTRAST = 1.15;
 /** Difference in colour that is readable without any difference in brightness, for example red on grey. */
 const MIN_COLOR_DISTANCE = 40;
+/** From this contrast on, a strong colour such as yellow on white is readable, although it is nearly as bright. */
+const MIN_COLOR_CONTRAST = 1.25;
+const STRONG_COLOR_DISTANCE = 60;
+/** Two colours that are both darker than this look alike, whatever they are. */
+const DARK = 0.03;
 /** Share of a letter's strokes that has to be left. With less than half, one letter cannot be told from another. */
 const MIN_SHARE = 0.5;
 /** Of letters with an outline, the outline is enough, even if their inside has the colour of the paper. */
@@ -58,7 +63,8 @@ export function standOut(color: Rgb, ground: Rgb, isLarge = false): 0 | 1 | 2 {
   const [l2, a2, b2] = lab(ground);
   // The eye sees fine shapes badly in the direction from blue to yellow: yellow on white is hard to read.
   const distance = Math.hypot(l1 - l2, a1 - a2, (b1 - b2) * 0.3);
-  if (distance >= MIN_COLOR_DISTANCE) return 2;
+  if (Math.max(a, b) < DARK) return contrast >= FAINT_CONTRAST ? 1 : 0;
+  if (distance >= MIN_COLOR_DISTANCE || contrast >= MIN_COLOR_CONTRAST && Math.hypot(l1 - l2, a1 - a2, b1 - b2) >= STRONG_COLOR_DISTANCE) return 2;
   return contrast >= FAINT_CONTRAST || distance >= MIN_COLOR_DISTANCE / 4 ? 1 : 0;
 }
 
