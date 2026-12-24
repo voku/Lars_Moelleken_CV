@@ -26,8 +26,10 @@ export function parsedRules(source: Document): CSSRule[] {
 
 const isStyleRule = (rule: CSSRule): rule is StyleRule => "selectorText" in rule && "style" in rule;
 
-/** Rules in rules can stand for selectors of any length. Longer ones than this count as if they found everything. */
+/** Rules in rules can stand for selectors of any length. Nobody tells what longer ones than this find. */
 const MAX_SELECTOR = 5000;
+/** Stands for one of those. It finds everything. */
+const TOO_LONG = ":is(*,:has(*))";
 
 /** Selectors as the browser understands them, without the way they were written. Those inside another rule stand for a part of it. */
 export function selectorsOf(rules: readonly CSSRule[]): string[] {
@@ -38,7 +40,7 @@ export function selectorsOf(rules: readonly CSSRule[]): string[] {
     let outer = rule.parentRule;
     while (outer && !isStyleRule(outer)) outer = outer.parentRule;
     const text = outer ? own.replace(/&/g, `:is(${whole(outer)})`) : own;
-    known.set(rule, text.length > MAX_SELECTOR ? "*" : text);
+    known.set(rule, outer && text.length > MAX_SELECTOR ? TOO_LONG : text);
     return known.get(rule)!;
   };
   return [...new Set(rules.filter(isStyleRule).map(whole))];
@@ -58,6 +60,7 @@ const findAll = (doc: Document, selector: string): Element[] => {
 
 /** Remembers what the selectors find. The answer tells whether they find something else in the body by now. */
 export function watch(doc: Document, selectors: readonly string[]): () => boolean {
+  if (selectors.includes(TOO_LONG)) return () => true;
   const look = () => selectors.map((selector) => findAll(doc, selector.replace(/::[\w-]+(?:\([^)]*\))?/g, "")).filter((element) => !Element.prototype.closest.call(element, "head")));
   const before = look();
   return () => look().some((found, index) => found.length !== before[index]!.length || found.some((element, at) => element !== before[index]![at]));
@@ -100,6 +103,10 @@ const isLarge = (name: string, value: string): boolean =>
   || /^(?:scale|zoom|transform)$/.test(name) && [...value.matchAll(/(?:^|scale\w*\(|matrix\w*\()\s*([\d.]+)/g)].some(([, by]) => Number(by) > 2)
   || PLACED.test(name) && value.includes("var(");
 
+/** True if a rule makes something large, or moves it far. */
+export const isLargeRule = (rule: CSSRule): boolean =>
+  isStyleRule(rule) && [...rule.style].some((name) => (PLACED.test(name) || SIZED.test(name)) && isLarge(name, rule.style.getPropertyValue(name)));
+
 /** True if a rule makes a part of something large that the picture of the page does not show, such as the button of a slider. */
 export function hasWildParts(doc: Document): boolean {
   return rulesOf(doc).some((rule) => {
@@ -111,7 +118,7 @@ export function hasWildParts(doc: Document): boolean {
       return findAll(doc, selector.replace(/::.*/, "") || "*").length > 0;
     });
     if (!isWild) return false;
-    return [...rule.style].some((name) => (PLACED.test(name) || SIZED.test(name)) && isLarge(name, rule.style.getPropertyValue(name)))
+    return isLargeRule(rule)
       || /::(?:scroll-|before::|after::)/.test(rule.selectorText) && !/^(?:|none|normal)$/.test(rule.style.getPropertyValue("content"));
   });
 }

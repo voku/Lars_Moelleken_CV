@@ -66,7 +66,7 @@ function isStack(element: Element, view: Window): boolean | null {
   const values = style as unknown as Readonly<Record<string, string | undefined>>;
   const isSet = (name: string) => !/^(?:none)?$/.test(values[name] ?? "");
   const changed = element.getAnimations().flatMap(({ effect }) => (effect as KeyframeEffect).getKeyframes().flatMap((step) => Object.keys(step)));
-  if (levelOf(element, view) !== null || /fixed|sticky/.test(style.position) || Number(style.opacity) < 1 || style.mixBlendMode !== "normal" || style.isolation === "isolate" || LAYERS.some(isSet) || changed.some((name) => LAYER_CHANGES.test(name))) return true;
+  if (levelOf(element, view) !== null || /fixed|sticky/.test(style.position) || Number(style.opacity) < 1 || style.mixBlendMode !== "normal" || style.isolation === "isolate" || style.transformStyle === "preserve-3d" || LAYERS.some(isSet) || changed.some((name) => LAYER_CHANGES.test(name))) return true;
   const willChange = style.willChange.split(", ").filter((name) => !/^(?:|auto|contents|scroll-position)$/.test(name));
   if (TURNS.some(isSet) || changed.some((name) => TURN_CHANGES.test(name)) || /paint|layout|strict|content/.test(style.contain) || !/^(?:visible)?$/.test(style.contentVisibility)
     || willChange.length > 0 && willChange.every((name) => /^(?:transform|translate|rotate|scale|opacity|filter)$/.test(name))) return BOX.test(style.display) || isDrawing(element) || null;
@@ -91,11 +91,12 @@ function rankOf(element: Element | null, other: Element, view: Window): Rank | n
     const isOne = isStack(outer, view);
     if (isOne === null) return null;
     const { position, display } = view.getComputedStyle(outer);
-    if (isOne) {
+    const isPlaced = position !== "static" && display !== "contents";
+    if (isOne || isDrawing(outer)) {
       // Of several, only the outermost one counts here.
-      rank = { level: levelOf(outer, view) ?? 0, isOne: true };
+      rank = { level: isOne ? levelOf(outer, view) ?? 0 : isPlaced ? 0 : ORDINARY, isOne: true };
       hasStack = true;
-    } else if (!hasStack && (isDrawing(outer) || position !== "static" && display !== "contents")) rank = { level: position !== "static" && display !== "contents" ? 0 : rank.level, isOne: rank.isOne || isDrawing(outer) };
+    } else if (!hasStack && isPlaced) rank = { level: 0, isOne: rank.isOne };
   }
   return rank;
 }
@@ -118,6 +119,8 @@ export function liesBelow(element: Element, other: Element, view: Window, part: 
   if (!mine.isOne || mine.level !== theirs.level) return mine.isOne && mine.level < theirs.level;
   // In one row, what comes later lies higher.
   if (mine.level === ORDINARY || ways.flat().some((outer) => view.getComputedStyle(outer).order !== "0")) return false;
+  // The heading of a `<details>` comes first wherever it stands in the file.
+  if (ways.flat().some((outer) => outer.localName === "summary")) return false;
   if (element.contains(other)) return part === "::before" && view.getComputedStyle(element, part).order === "0";
   return (element.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
 }

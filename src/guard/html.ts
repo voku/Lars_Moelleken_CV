@@ -1,7 +1,7 @@
 import { Behind } from "./htmlBehind";
 import { boxesIn, cutWords, heightOf, partsOf, WINDOW, withFrame } from "./htmlFrame";
 import { isMoving } from "./htmlMedia";
-import { atMiddle, partBox, PARTS, px } from "./htmlPage";
+import { atMiddle, colorsIn, layersOf, partBox, PARTS, px } from "./htmlPage";
 import { Drawing, groundOwner, printsOf, type Passage, type Print, type Prints, type Word } from "./htmlPicture";
 import { hasWildParts, rulesOf, selectorsOf, showVisited, watch } from "./htmlSelectors";
 import { FORM_VALUES, isTrapped, settle, wayOf, type Settled } from "./htmlSettle";
@@ -120,15 +120,26 @@ const hasLetters = ({ text }: Word): boolean => /[\p{L}\p{N}\p{Alphabetic}\u249c
 const MISSING = "iframe,frame,object,embed,video,audio[controls]";
 /** Below this, in pixels, the lines of a pattern look different on each screen. */
 const FINE = 2;
+/** Room for the sign before an entry of a list, in pixels. */
+const SIGN_ROOM = 40;
+/** Letters of languages that are written from right to left. */
+const TO_THE_LEFT = /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/gu;
 
 /** True if a pattern of fine lines fills an area. One screen shows them as lines, and another one as a single colour. */
 function isTooFine({ backgroundImage, backgroundSize, backgroundRepeat }: CSSStyleDeclaration): boolean {
   if (!backgroundImage.includes("gradient(")) return false;
   const isFine = (size: string | undefined) => /^[\d.]+px$/.test(size ?? "") && px(size) > 0 && px(size) < FINE;
   const repeats = backgroundRepeat.split(", ");
-  const isTiled = backgroundSize.split(", ").some((size, index) => {
-    const [width, height] = size.split(" ");
+  const sizes = backgroundSize.split(", ");
+  let lines = 0;
+  const isTiled = layersOf(backgroundImage).some((layer, index) => {
+    // Pieces of one colour are one area on every screen.
+    const [first, ...others] = colorsIn(layer).map(String);
+    if (first === undefined || others.every((color) => color === first)) return false;
+    const [width, height] = sizes[index % sizes.length]!.split(" ");
     const repeat = repeats[index % repeats.length]!;
+    // Some draw nothing but a line below a link.
+    if (repeat === "repeat-x" && isFine(height) || repeat === "repeat-y" && isFine(width)) return (lines += 1) > 3;
     return /^repeat(?:-x)?(?:$| )/.test(repeat) && isFine(width) || /^repeat(?:-y)?$|^\S+ repeat$/.test(repeat) && isFine(height);
   });
   return isTiled || [...backgroundImage.matchAll(/repeating-[\w-]+\((?:[^()]|\([^()]*\))*\)/g)].some(([pattern]) => {
@@ -144,6 +155,8 @@ interface Unknown {
   readonly share: number;
   /** Set if it is a part of the page that moves. */
   readonly motion: Restless | null;
+  /** Set if it is the gradient of a box that moves against the box. */
+  readonly ground?: Element;
 }
 
 /** True unless the page alone says how large a picture is. It could bring along any size. */
@@ -155,6 +168,12 @@ function isUnsized(element: Element): boolean {
     || !/^(?:fill|contain|scale-down)$/.test(objectFit) && [overflowX, overflowY].includes("visible");
 }
 
+/** Where a picture can be that has no size yet. It grows away from the edge of the window to which it is nearer. */
+const openEnded = (box: Box): Box => ({
+  ...box, bottom: Math.max(box.bottom, box.top + WINDOW.height),
+  ...(atMiddle(box).x > WINDOW.width / 2 ? { left: Math.min(box.left, box.right - WINDOW.width) } : { right: Math.max(box.right, box.left + WINDOW.width) }),
+});
+
 /**
  * Things from other servers, which this check does not load, and things that move. Nobody knows what they cover or
  * what stands on them. Panes that change what is behind them are missing in the picture.
@@ -165,37 +184,45 @@ function unknownBoxes(doc: Document, view: Window, { restless }: Settled): BoxIn
   const isUnknownStyle = (element: Element, part: string | null) => {
     const style = view.getComputedStyle(element, part);
     const { backgroundImage, backgroundAttachment, maskImage, borderImageSource, listStyleImage, content, filter } = style;
-    return [backgroundImage, maskImage, borderImageSource, listStyleImage, content, filter].some((value) => EXTERNAL.test(value) || value.includes("url(") && [...value.matchAll(/url\("([^"]*)"\)/g)].some(([, url]) => isMoving(url!)))
+    return [backgroundImage, maskImage, borderImageSource, ...(part === "::marker" ? [listStyleImage] : []), content, filter].some((value) => EXTERNAL.test(value) || value.includes("url(") && [...value.matchAll(/url\("([^"]*)"\)/g)].some(([, url]) => isMoving(url!)))
       || isTooFine(style)
       // It moves against the page, except for the one behind everything.
-      || element !== owner && backgroundImage !== "none" && backgroundAttachment.includes("fixed");
+      || element !== owner && backgroundImage !== "none" && backgroundAttachment.includes("fixed") && (part !== null || backgroundImage.includes("url("));
   };
   // What happens in a drawing or to a part of an element can concern its own text, too.
-  for (const motion of restless) boxes.add(motion.box, { element: motion.part || motion.source === motion.element ? null : motion.element, share: motion.share, motion });
+  for (const motion of restless) boxes.add(motion.box, { element: motion.part || motion.source instanceof (view as unknown as typeof globalThis).Element ? null : motion.element, share: motion.share, motion });
   const add = (box: Box, element: Element | null) => boxes.add(box, { element, share: 1, motion: null });
   if (owner && isUnknownStyle(owner, null)) add({ left: 0, top: 0, right: 2 * WINDOW.width, bottom: heightOf(doc) }, null);
   for (const element of doc.body.querySelectorAll("*")) {
     const url = element.localName === "img" ? (element as HTMLImageElement).currentSrc || element.getAttribute("src") : element.matches("input[type='image' i]") ? element.getAttribute("src")
       : element.localName === "image" ? element.getAttribute("href") ?? element.getAttribute("xlink:href") : null;
     const isPicture = element.matches(MISSING) || url !== null && (!/^data:/i.test(url) || isMoving(url));
-    const hasPicture = isUnknownStyle(element, "::marker");
-    const isUnknown = isPicture || hasPicture || isUnknownStyle(element, null);
+    const { backgroundImage, backgroundAttachment, listStylePosition, display } = view.getComputedStyle(element);
+    const hasPicture = display.includes("list-item") && isUnknownStyle(element, "::marker");
+    const isUnknown = isPicture || isUnknownStyle(element, null);
     const isPane = (part: string | null) => !/^(?:none)?$/.test(view.getComputedStyle(element, part).backdropFilter);
     const places = [...element.getClientRects()].map(({ left, top, right, bottom, width, height }) => ({ left, top, right, bottom, width, height }));
     for (const part of PARTS) {
       if (/^(?:none|normal)$/.test(view.getComputedStyle(element, part).content) || !isUnknownStyle(element, part) && !(isPane(part) && !view.getComputedStyle(element, part).zIndex.startsWith("-"))) continue;
       const box = partBox(view, element, part);
-      for (const place of box ? [box] : places) add(place, null);
+      const { content, position } = view.getComputedStyle(element, part);
+      const isLoose = EXTERNAL.test(content) && [position, view.getComputedStyle(element).position].some((value) => /absolute|fixed/.test(value));
+      for (const place of box ? [box] : places) add(isLoose ? openEnded(place) : place, null);
     }
-    if (!isUnknown && !isPane(null)) continue;
+    if (element !== owner && backgroundImage.includes("gradient(") && backgroundAttachment.includes("fixed")) for (const place of places) boxes.add(place, { element: null, share: 1, motion: null, ground: element });
+    // The sign of an entry stands before it.
+    if (hasPicture && !isUnknown && listStylePosition === "outside") for (const place of places) add({ ...place, left: place.left - SIGN_ROOM, right: place.left }, null);
+    if (!isUnknown && !hasPicture && !isPane(null)) continue;
     for (const { left, top, right, bottom, width, height } of places) {
       // A picture has no size until it is loaded. Laid over the page, it could cover anything. One in the background never makes a box larger.
       const { position, content, borderImageSource, borderImageOutset } = view.getComputedStyle(element);
-      const isLoose = /absolute|fixed/.test(position) || element.localName === "image" && view.getComputedStyle(element.closest("svg")!).overflow !== "hidden";
+      const isLoose = /absolute|fixed/.test(position) || element.matches("svg image") && view.getComputedStyle(element.closest("svg")!).overflow !== "hidden";
       const isOpen = Math.min(width, height) < 24 && isLoose && (hasPicture || (isPicture || EXTERNAL.test(content)) && isUnsized(element))
         // This one can be drawn far around its box.
         || EXTERNAL.test(borderImageSource) && /[1-9]/.test(borderImageOutset);
-      add(isOpen ? { left, top, right: left + WINDOW.width, bottom: top + WINDOW.height } : { left, top, right, bottom }, isUnknown ? null : element);
+      if (isOpen) add(openEnded({ left, top, right, bottom }), null);
+      else if (isUnknown || hasPicture && isLoose) add({ left, top, right, bottom }, null);
+      else if (isPane(null)) add({ left, top, right, bottom }, element);
     }
   }
   return boxes;
@@ -353,14 +380,19 @@ async function readPage(doc: Document, view: Window): Promise<Rendered> {
     gap = "";
   };
   const behind = new Behind(view, settled.restless.map(({ element }) => element));
-  const isBehind = ({ element: mover, part, isSteady }: Restless, element: Element) => isSteady && (part !== null || behind.isSilent(mover)) && behind.isHarmless(mover, element, part);
+  const isBehind = ({ element: mover, part, isSteady }: Restless, element: Element, place: Box) => isSteady && (part !== null || behind.isSilent(mover)) && behind.isHarmless(mover, element, place, part);
   const liesOnUnknown = (word: Word, element: Element) => word.boxes.some((box) => {
     const found = new Map([...unknown.near(box)].filter(({ value }) => !value.element?.contains(element)).map(({ value, box: place }) => [value, Math.min(1, coveredShare(box, place) / COVER)]));
-    const sum = [...found].reduce((all, [{ share, motion }, part]) => (motion && isBehind(motion, element) ? all : all + share * part), 0);
+    const isHarmless = ({ motion, ground }: Unknown) => (motion ? isBehind(motion, element, box) : ground?.contains(element) === true && behind.isReadableOnImage(ground, element));
+    const sum = [...found].reduce((all, [value, part]) => (isHarmless(value) ? all : all + value.share * part * (value.motion?.opacity ?? 1)), 0);
     if (sum >= MAX_ABSENCE) return true;
     // The word can be readable in the picture only because something is behind it just then.
-    return [...found].some(([{ motion }, part]) => motion?.isAtRest && part === 1 && !behind.standsAlone(element)
-      && [...found].reduce((all, [other]) => all + (other.motion?.source === motion.source ? other.share : 0), 0) < 1 - MAX_ABSENCE);
+    const resting = [...found].reduce((all, [{ motion }, part]) => {
+      if (!motion?.isAtRest || motion.opacity < 0.1) return all;
+      const time = [...found].reduce((sum, [{ share, motion: other }]) => sum + (other?.source === motion.source && other.opacity >= motion.opacity * 0.7 ? share : 0), 0);
+      return time < 1 - MAX_ABSENCE ? all + part : all;
+    }, 0);
+    return resting >= 1 && !behind.standsAlone(element, box);
   });
   for (const token of tokens) {
     if (typeof token === "string") {
@@ -389,7 +421,7 @@ async function readPage(doc: Document, view: Window): Promise<Rendered> {
           if (word.boxes.some((box) => [...shown.near(box)].some(isDouble))) limits.add("effects");
           for (const box of word.boxes) shown.add(box, word);
         }
-        if (/override/.test(style.unicodeBidi) && (style.direction === "rtl" ? /[\p{Script=Latin}\p{N}]/u : /[\u0590-\u08ff]/).test(word.text) || !/^(?:none)?$/.test(style.getPropertyValue("-webkit-text-security")) || settled.isBent(token.element) || isSmeared(token.element, view) || settled.isRare(token.element) || liesOnUnknown(word, token.element)) limits.add("effects");
+        if (/override/.test(style.unicodeBidi) && /[\p{L}\p{N}]/u.test(style.direction === "rtl" ? word.text.replace(TO_THE_LEFT, "") : word.text.match(TO_THE_LEFT)?.join("") ?? "") || !/^(?:none)?$/.test(style.getPropertyValue("-webkit-text-security")) || settled.isBent(token.element) || isSmeared(token.element, view) || settled.isRare(token.element) || liesOnUnknown(word, token.element)) limits.add("effects");
         continue;
       }
       if (BY_PICTURE.has(state) && liesOnUnknown(word, token.element)) limits.add("effects");
@@ -443,8 +475,12 @@ function isSmeared(element: Element, view: Window): boolean {
       const source = outer.ownerDocument.getElementById(name!);
       if (source?.querySelector(WARPS)) return true;
       // For a shadow, the text itself is laid over the blur again.
-      const isShadow = source?.querySelector("[in='SourceGraphic'],[in2='SourceGraphic']") !== null;
-      for (const blur of isShadow ? [] : source?.querySelectorAll("feGaussianBlur") ?? []) sum += px(blur.getAttribute("stdDeviation") ?? "") ** 2;
+      const top = source?.querySelector("feMergeNode[in='SourceGraphic'],feBlend[in='SourceGraphic'],feComposite[in='SourceGraphic']:not([operator='in'],[operator='out'],[operator='xor'],[operator='arithmetic'])");
+      for (const blur of source?.querySelectorAll("feGaussianBlur") ?? []) {
+        if (top && blur.compareDocumentPosition(top) & Node.DOCUMENT_POSITION_FOLLOWING) continue;
+        if (source!.getAttribute("primitiveUnits") === "objectBoundingBox") return true;
+        sum += Math.max(...(blur.getAttribute("stdDeviation") ?? "0").trim().split(/[\s,]+/).map(px)) ** 2;
+      }
     }
   }
   return Math.sqrt(sum) > most;

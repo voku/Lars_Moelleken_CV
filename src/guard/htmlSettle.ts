@@ -85,7 +85,7 @@ export function settle(doc: Document, view: Window): Settled {
   const hasSlowStart = rulesOf(doc).some((rule) => rule.constructor.name === "CSSStartingStyleRule" && startsSlowly(rule as CSSGroupingRule, doc, view));
   const page = new Page(doc, view);
   const { isShutDown, isShutRight } = windowOf(doc, view);
-  const { moving, restless } = stopAnimations(page);
+  const { moving, restless, isUnsure: isMuch } = stopAnimations(page);
   const way = isShutDown ? 0 : heightOf(doc) - WINDOW.height;
   const canMove = way > 1;
   const [back, on] = rangeOf(doc.scrollingElement ?? doc.documentElement, "left", true);
@@ -112,7 +112,7 @@ export function settle(doc: Document, view: Window): Settled {
   ];
   return {
     lost, bars, backs, restless,
-    isUnsure: isUnsure || hasHighSticker || hasDoubtfulBox || hasSlowStart,
+    isUnsure: isUnsure || isMuch || hasHighSticker || hasDoubtfulBox || hasSlowStart,
     isAside: (element, line) => wide.some(({ box, left, right }) => (line.left >= right - 1 || line.right <= left + 1) && box.contains(element)),
     // Pages in Hebrew or Arabic go on to the left.
     reach: isShutRight ? { left: 0, right: MAX_RIGHT, end: 0 } : { left: Math.max(back, WINDOW.width - MAX_RIGHT), right: back < 0 ? WINDOW.width : MAX_RIGHT, end: WINDOW.width + on },
@@ -304,6 +304,8 @@ function openBoxes(page: Page, pinned: readonly Element[]): Opened {
     return /absolute|fixed|sticky/.test(position) && !zIndex.startsWith("-") && visibility === "visible";
   });
   // Rules can ask for the height of a box, which is about to change.
+  // Two of them side by side are as high as each other. Each of them has to stay one to scroll until it is its turn.
+  for (const [element, height] of page.elements.slice(1).filter((part) => part !== owner && page.scrollOf(part)[0] > 1 && !part.matches(FORM_VALUES)).map((part) => [part, page.style(part).height] as const)) if (height.endsWith("px")) page.pin(element, { "max-height": height });
   const asksForHeight = rulesOf(page.doc).some((rule) => rule.constructor.name === "CSSContainerRule" && /height|block-size|ratio|orientation|scroll-state/.test((rule as CSSContainerRule).conditionText));
   for (const element of page.elements.slice(1)) {
     if (element === owner) continue;
@@ -363,13 +365,21 @@ function openBoxes(page: Page, pinned: readonly Element[]): Opened {
 
     /** Texts behind something that hangs on the boxes around this one, which are about to grow. */
     const hanging = isTall ? layers.filter((layer) => !layer.contains(element) && !element.contains(layer) && isSolid(page.style(layer))) : [];
-    const isBehind = (layer: Element, text: Text) => !layer.contains(text) && !element.contains(text) && page.linesOf(text).some((line) => overlapShare(line, layer.getBoundingClientRect()) >= 0.5);
-    const behind = hanging.map((layer) => page.texts.filter((text) => isBehind(layer, text)));
+    const others = hanging.length === 0 ? [] : page.texts.filter((text) => !element.contains(text));
+    const findBehind = () => {
+      const lines = others.map((text) => page.linesOf(text));
+      return hanging.map((layer) => {
+        const box = layer.getBoundingClientRect();
+        return others.map((text, index) => lines[index]!.some((line) => overlapShare(line, box) >= 0.5) && !layer.contains(text));
+      });
+    };
 
     if (isTall) {
       tall.push(element);
+      const before = findBehind();
       heighten(page, element);
-      isUnsure ||= hanging.some((layer, index) => behind[index]!.some((text) => !isBehind(layer, text)));
+      const after = before.some((texts) => texts.includes(true)) ? findBehind() : [];
+      isUnsure ||= after.some((texts, layer) => texts.some((isBehind, text) => !isBehind && before[layer]![text]!));
     }
     if (!isWide) continue;
     wide.push({ box: element, left: Math.max(box.left, ...edges.map(({ left }) => left)), right: Math.min(box.right, ...edges.map(({ right }) => right)) });
@@ -404,7 +414,7 @@ function holdBars(page: Page, pinned: readonly HTMLElement[], height: number): {
       for (let outer: Element | null = element; outer && !isHeld; outer = outer.parentElement) isHeld = holdsFixed(outer, page.view);
       if (isHeld || !box) continue;
       if (isFull({ top: px(style.top), bottom: px(style.top) + px(style.height) })) page.pin(element, { bottom: "auto", "min-height": `${height}px`, "max-height": "none" }, part);
-      else if (isSolid(style) && !(style.zIndex.startsWith("-") && page.texts.every((text) => behind.isHarmless(element, text.parentElement!, part)))) parts.push(box);
+      else if (isSolid(style) && !(style.zIndex.startsWith("-") && page.texts.every((text) => page.linesOf(text).every((line) => behind.isHarmless(element, text.parentElement!, line, part))))) parts.push(box);
     }
   }
   const bars: Bar[] = [];
@@ -423,7 +433,7 @@ function holdBars(page: Page, pinned: readonly HTMLElement[], height: number): {
         const letters = page.texts.filter((text) => element.contains(text)).flatMap((text) => page.linesOf(text));
         // The picture shows it only behind the first window.
         isUnsure ||= layers.length === 0 || page.texts.some((text) => !element.contains(text) && page.linesOf(text).some((line) => line.top >= WINDOW.height && line.left < box.right && line.right > box.left
-          && (!behind.isHarmless(element, text.parentElement!) || isTrapped(line, letters, ...wayOf(line, height)))));
+          && (!behind.isHarmless(element, text.parentElement!, line) || isTrapped(line, letters, ...wayOf(line, height)))));
       }
       continue;
     }
@@ -469,7 +479,20 @@ function heighten(page: Page, element: HTMLElement): void {
   const { position, top } = page.style(element);
   // Held at its lower edge, it would grow out of the page.
   if (/absolute|fixed/.test(position)) page.pin(element, { top, bottom: "auto" });
-  // Some content is as high as a part of its box, and grows with it once.
+  // What is as high as a part of the box stays that high, as it does if one scrolls.
+  const parts = [...element.querySelectorAll<HTMLElement>("*")].flatMap((part) => {
+    const sizes = "computedStyleMap" in part ? part.computedStyleMap() : null;
+    const isPart = (name: string) => String(sizes?.get(name) ?? "").includes("%");
+    const { height, display } = page.style(part);
+    if (!["height", "min-height", "max-height", "flex-basis"].some(isPart) || !height.endsWith("px") || /^table-|^inline$/.test(display)) return [];
+    const isShort = isPart("max-height") && part.scrollHeight > part.clientHeight + 1;
+    return [[part, {
+      ...(isPart("height") ? { height } : {}), ...(isPart("min-height") ? { "min-height": height } : {}), ...(isPart("max-height") ? { "max-height": isShort ? height : "none" } : {}),
+      ...(isPart("flex-basis") && /^column/.test(page.style(part.parentElement!).flexDirection) ? { "flex-basis": height } : {}),
+    }] as const];
+  });
+  for (const [part, values] of parts) page.pin(part, values);
+  // Some content grows with its box all the same.
   for (let turn = 0; turn < 2 && element.scrollHeight > element.clientHeight + 1; turn += 1) page.pin(element, atLeast(page, element, "height", element.offsetHeight + element.scrollHeight - element.clientHeight));
   const end = element.getBoundingClientRect().bottom;
   for (const { box, gap } of around) {

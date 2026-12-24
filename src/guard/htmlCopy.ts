@@ -26,6 +26,8 @@ const LIKE_TEXT = /^(?:border-\w+|outline|text-decoration|text-emphasis|(?:colum
 const LINE_WIDTH = /^((?:border-\w+|outline|(?:column|row)-rule)-)width$/;
 /** What an icon takes over from the place where it is used. */
 const TAKEN_OVER = /^(?:color|fill|stroke|font|letter|word|line|text|visibility|direction|marker|paint-order|clip-rule|-webkit|quotes|cursor|white-space|tab-size|hyphen)/;
+/** Of these, the ones that decide whether a shape covers something, each with a value that nobody uses. */
+const SHAPE_LOOKS = [["color", "rgb(1, 2, 3)"], ["fill", "rgb(1, 2, 4)"], ["stroke", "rgb(1, 2, 5)"], ["visibility", "collapse"], ["stroke-width", "7.125px"], ["fill-opacity", "0.0125"], ["stroke-opacity", "0.0125"], ["font-size", "7.125px"], ["font-weight", "123"]] as const;
 /** Some of these take no room in a picture, so an empty box stands for each. */
 const FOREIGN = "video,audio,iframe,object,embed,canvas";
 /** These would do something in a picture, or have rules of the browser for the whole page. */
@@ -74,6 +76,7 @@ class Values {
   readonly #hasLetterRules: boolean;
   readonly #displays: ReadonlyMap<string, ReadonlyMap<Element, string>>;
   readonly #isOld: boolean;
+  readonly #fixedDetails: ReadonlySet<Element>;
   #parts = "";
   #count = 0;
 
@@ -91,6 +94,7 @@ class Values {
     this.#hasLetterRules = rulesOf(doc).some((rule) => "selectorText" in rule && /:first-l/i.test(String(rule.selectorText)));
     this.#isOld = doc.compatMode === "BackCompat";
     this.#displays = ownDisplays(doc, view);
+    this.#fixedDetails = fixedDetails(doc, view);
   }
 
   #valueOf(name: string, style: CSSStyleDeclaration, element: Element | null): string {
@@ -106,8 +110,7 @@ class Values {
     const { color } = style;
     let text = "";
     for (const name of this.#names) {
-      // The content of a `<details>` is as large as what is in it.
-      if (isShared && TAKEN_OVER.test(name) || part === "::details-content" && /width|height$/.test(name)) continue;
+      if (isShared && TAKEN_OVER.test(name) || part === "::details-content" && /width|height$/.test(name) && !this.#fixedDetails.has(element)) continue;
       let value = this.#valueOf(name, style, part ? null : element);
       const line = LINE_WIDTH.exec(name);
       // In old files, a part of a height counts even if nobody said of what.
@@ -166,6 +169,29 @@ class Values {
       if (values) addPart(part, values);
     }
     return names.join(" ");
+  }
+
+  /** Values that a rule gives to a part of an icon itself, wherever the icon is used. */
+  setInside(): ReadonlyMap<Element, string> {
+    const found = new Map<Element, string>();
+    for (const icon of this.doc.querySelectorAll<SVGElement>("symbol,defs")) {
+      if (icon.namespaceURI !== SVG || icon.parentElement?.closest("symbol,defs")) continue;
+      const parts = [...icon.querySelectorAll("*")];
+      const read = (name: string) => parts.map((part) => this.view.getComputedStyle(part).getPropertyValue(name));
+      const values = SHAPE_LOOKS.map(([name]) => read(name));
+      const undo = SHAPE_LOOKS.map(([name]) => keep(icon as unknown as HTMLElement, name));
+      const add = (part: Element, name: string, value: string) => found.set(part, `${found.get(part) ?? ""}${name}:${value};`);
+      for (const [name, sign] of SHAPE_LOOKS) icon.style.setProperty(name, sign, "important");
+      for (const [index, [name, sign]] of SHAPE_LOOKS.entries()) {
+        for (const [at, value] of read(name).entries()) {
+          if (value === sign) continue;
+          // It can have the colour that text has where the icon is used.
+          add(parts[at]!, name, name !== "color" && value === SHAPE_LOOKS[0][1] ? "currentcolor" : values[index]![at]!);
+        }
+      }
+      for (const back of undo.reverse()) back();
+    }
+    return found;
   }
 
   /**
@@ -256,6 +282,22 @@ function squeezedMargins(doc: Document, view: Window): ReadonlyMap<Element, stri
   return found;
 }
 
+/** The content of a `<details>` is as large as what is in it. Finds those for which a rule says something else. */
+function fixedDetails(doc: Document, view: Window): ReadonlySet<Element> {
+  const all = [...doc.querySelectorAll("details")];
+  const measure = () => all.map((element) => {
+    const { width, height } = view.getComputedStyle(element, "::details-content");
+    return `${width} ${height}`;
+  });
+  const before = measure();
+  const sheet = doc.createElement("style");
+  sheet.textContent = "@layer{::details-content{width:auto!important;height:auto!important;min-width:0!important;min-height:0!important;max-width:none!important;max-height:none!important}}";
+  doc.head.prepend(sheet);
+  const after = measure();
+  sheet.remove();
+  return new Set(all.filter((_, index) => before[index] !== after[index]));
+}
+
 /** The browser calls everything block that is taken out of its line. Without a place of its own, it still stands where it was in the line. */
 function ownDisplays(doc: Document, view: Window): ReadonlyMap<string, ReadonlyMap<Element, string>> {
   const parts = ["", "::before", "::after"] as const;
@@ -286,6 +328,7 @@ export function copyPage(doc: Document, view: Window, texts: ReadonlySet<Text>, 
   const markers = new Map<Text, Element>();
   const lifted = liftedIn(doc);
   const takenOver = values.takenOver();
+  const setInside = values.setInside();
   const margins = squeezedMargins(doc, view);
   const isOld = doc.compatMode === "BackCompat";
   const range = doc.createRange();
@@ -337,7 +380,7 @@ export function copyPage(doc: Document, view: Window, texts: ReadonlySet<Text>, 
     }
     let more = "";
     if (element === doc.documentElement && style.display === "block") more += "display:flow-root;";
-    more += `${margins.get(element) ?? ""}${takenOver.get(element) ?? ""}`;
+    more += `${margins.get(element) ?? ""}${takenOver.get(element) ?? ""}${isShared ? setInside.get(element) ?? "" : ""}`;
     const isBlock = isHtml && /^(?:block|table-cell)$/.test(style.display);
     if (isOld && isBlock) {
       // In old files, a line is only as high as what stands in it.

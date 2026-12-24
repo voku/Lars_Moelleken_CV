@@ -2,8 +2,15 @@
 
 export function decodeData(url: string): string {
   const [head = "", ...rest] = url.split(",");
+  // Browsers leave a sign as it is that stands for nothing.
+  const text = rest.join(",").replace(/(?:%[0-9a-f]{2})+/gi, (signs) => {
+    try {
+      return decodeURIComponent(signs);
+    } catch {
+      return signs.replace(/%(..)/g, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)));
+    }
+  });
   try {
-    const text = decodeURIComponent(rest.join(","));
     return /;\s*base64/i.test(head) ? atob(text) : text;
   } catch {
     return url;
@@ -39,10 +46,11 @@ export function isMoving(url: string, depth = 0): boolean {
   // What a file is called does not matter to a browser.
   if (data.startsWith("GIF8")) return framesOf(data) > 1;
   if (/^(?:RIFF|\x89PNG)/.test(data)) return /ANIM|acTL/.test(data);
+  if (data.slice(4, 8) === "ftyp") return data.slice(8, 64).includes("avis");
   if (!/svg/i.test(url.slice(0, 40)) && !data.includes("<svg")) return false;
   const drawing = new DOMParser().parseFromString(data, "image/svg+xml");
   return [...drawing.querySelectorAll("*")].some((element) => /^(?:animate|set$)/.test(element.localName)
-    || element.localName === "style" && /@(?:-\w+-)?keyframes/i.test(unescaped(element.textContent!))
+    || element.localName === "style" && /@(?:(?:-\w+-)?keyframes|starting-style)/i.test(unescaped(element.textContent!))
     || [...element.attributes].some(({ value }) => depth < 3 && [...value.matchAll(/data:image\/[^"')]+/gi)].some(([inner]) => isMoving(inner, depth + 1))));
 }
 

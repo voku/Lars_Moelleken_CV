@@ -157,6 +157,8 @@ describe("PDF files", () => {
     expect((await figures(40)).hidden).toEqual([{ reason: "replaced", text: "37" }]);
     const placed = (number: string, places: readonly number[]) => inspect(pdfFile(page(instead(number, [...number].map((figure, index) => textAt(places[index]!, 600, figure)).join(" ")))));
     expect((await placed("2019", [60, 80, 100, 120])).hidden).toEqual([]);
+    // One number that is set wide, beside one that is not.
+    expect((await inspect(pdfFile(page(instead("2019 2020", `${[60, 80, 100, 120].map((left, index) => textAt(left, 600, "2019"[index]!)).join(" ")} ${textAt(127, 600, " 2020")}`))))).hidden).toEqual([]);
     // Neither with different gaps nor in the columns of a table.
     expect((await placed("379", [60, 100, 300])).hidden).toEqual([{ reason: "replaced", text: "379" }]);
     expect((await placed("379", [60, 160, 260])).hidden).toEqual([{ reason: "replaced", text: "379" }]);
@@ -527,6 +529,8 @@ describe("HTML files", () => {
     ["the name of a drawing", `<svg width="9" height="9"><desc><text>${SECRET}</text></desc></svg>`],
     ["a choice without a menu", `<option label="${SECRET}"></option>`],
     ["pictures with names of functions", `<img name="querySelectorAll"><img name="body"><form name="documentElement"><input name="attributes"><input name="getAttribute"><input name="closest"><p style="color:#fff">${SECRET}</p></form>`],
+    ["a shape in an icon that a class makes white", `<style>.a{fill:none;stroke:#fff;stroke-width:30}.b{fill:#fff}</style><div style="position:relative"><p>${SECRET}</p><svg style="position:absolute;left:0;top:-5px" width="900" height="30" fill="none"><symbol id="s"><path class="a" d="M0 15H900"/><rect class="b" width="900" height="30"/></symbol><use href="#s"/></svg></div>`],
+    ["the edge of a part that opens", `<style>details::details-content{width:0;overflow:hidden;white-space:nowrap}</style><details open><summary>More</summary>${SECRET}</details>`],
   ])("finds text hidden by %s", async (_, body) => {
     const { visibleText, hidden, side } = await inspect(page(body));
     expect(visibleText).toMatch(/^Robin Example\nJunior florist\n[\s\S]*Last line$/);
@@ -604,6 +608,18 @@ describe("HTML files", () => {
     ["a drawing that turns behind the text", `<style>@keyframes w{to{transform:rotate(360deg)}}.d{position:absolute;left:0;top:0;z-index:-1;width:300px;animation:w 40s linear infinite}</style><svg class="d" viewBox="0 0 9 9"><linearGradient id="g"><stop stop-color="#fde68a"/><stop offset="1" stop-color="#fbcfe8"/></linearGradient><circle cx="4" cy="4" r="4" fill="url(#g)"/></svg><p>readable</p>`],
     ["a menu that opens softly", `<style>.m{transition:opacity .3s;@starting-style{opacity:0}}</style><p class="m">readable</p>`],
     ["a large first letter before a first line in capitals", `<style>.m{width:800px;font:16px/1.6 sans-serif}.m::first-letter{float:left;font-size:64px;line-height:.8;padding-right:8px}.m::first-line{letter-spacing:1px;text-transform:uppercase}</style><p class="m">readable words of a gardener from Duisburg with a passion for clean beds, quick tools and calm teams. They have worked with small shops and large companies for more than twelve years, and they like to teach.</p>`],
+    ["white words on a dark card and in a round label over a pale shape", `<style>@keyframes w{to{transform:translate(40px,20px)}}.d{position:absolute;left:0;top:0;width:900px;height:500px;z-index:-1;border-radius:50%;background:#fde68a;filter:blur(40px);animation:w 9s infinite alternate}.c{background:#123;color:#fff}b{border-radius:99px;padding:2px 12px}</style><div class="d"></div><div class="c"><p>readable</p></div><b class="c">Danish</b>`],
+    ["white words on a dark card on a long page with signs behind it", `<div style="height:1200px"></div><div style="background:#123;color:#fff;padding:9px">readable</div><div style="position:fixed;inset:0;z-index:-1;background:#fff7ed">*</div>`],
+    ["thin glowing spots behind pale letters", `<style>@keyframes w{to{transform:translate(50px,-10px)}}body{background:linear-gradient(#0f172a,#1e1b4b);color:#e2e8f0}.d{position:absolute;left:0;top:0;width:900px;height:400px;z-index:-1;border-radius:50%;filter:blur(60px);animation:w 20s infinite}</style><i class="d" style="background:#6366f1;opacity:.3"></i><i class="d" style="background:rgba(99,102,241,.15)"></i><p>readable</p>`],
+    ["waves that change their shape", `<style>@keyframes w{0%,100%{d:path("M0,10 C480,30 960,-10 1440,10 V200 H0 Z")}50%{d:path("M0,10 C480,-10 960,30 1440,10 V200 H0 Z")}}.h{position:relative;height:200px;color:#fff}.h svg{position:absolute;left:0;top:0}.h p{position:relative;margin:0;padding-top:50px}.w{animation:w 4s linear infinite}</style><div class="h"><svg width="1440" height="200"><path class="w" fill="#0b5394" d="M0,10 C480,30 960,-10 1440,10 V200 H0 Z"/><path fill="#fff"><animate attributeName="d" dur="10s" repeatCount="indefinite" values="M0,150 V200 H1440 Z;M0,110 V200 H1440 Z;M0,150 V200 H1440 Z"/></path></svg><p>readable</p></div>`],
+    ["links with a thin line of a gradient", `<style>a{background:linear-gradient(currentColor,currentColor) 0 93%/1px 1px repeat-x}b{background:linear-gradient(90deg,#292929 100%,#29292900 0) 0 1.05em/1px 1px repeat-x}</style><p><a href="#x">readable</a> <b>words</b></p>`],
+    ["white words on a dark gradient that stays in the window", `<div style="background:linear-gradient(135deg,#1e3c72,#2a5298) fixed;color:#fff;padding:40px">readable</div>`],
+    ["a ground that slowly turns from one pale colour into another", `<style>@keyframes w{50%{background-color:#e2ece9}}body{background:#fde2e4;animation:w 12s infinite}</style><p>readable</p>`],
+    ["bright colours that pass behind white words", `<style>@keyframes w{50%{background-position:100% 50%}}body{color:#fff;background:linear-gradient(-45deg,#ee7752,#e73c7e,#23a6d5,#23d5ab) 0 50%/400% 400%;animation:w 15s infinite}</style><p>readable</p>`],
+    ["pictures from another server as signs of a list", `<style>ul{list-style:square url(bullet.png)}</style><ul><li>readable</li></ul>`],
+    ["a rule for the address of a frame", `<style>iframe[src*="example.org"]{max-width:100%}</style><p>readable</p><iframe height="50" src="https://example.org/film"></iframe>`],
+    ["a field that is chosen from the start", `<style>input:focus{outline:2px solid #09f}</style><p>readable</p><input autofocus>`],
+    ["thin grain that trembles over the page", `<style>@keyframes w{50%{transform:translate(12%,9%)}}body::after{content:"";position:fixed;inset:-50%;opacity:.05;background:repeating-linear-gradient(45deg,#000 0 3px,#fff 3px 6px);animation:w 8s steps(10) infinite}</style><p>readable</p>`],
   ])("has no doubts about %s", async (_, body) => {
     const { visibleText, hidden, limits } = await inspect(page(body));
     expect({ hidden, limits: limits.filter((limit) => limit === "effects") }).toEqual({ hidden: [], limits: [] });
@@ -635,6 +651,9 @@ describe("HTML files", () => {
     ["a bar at the lower edge", ".b{position:fixed;bottom:0;left:0;right:0;background:#1f2937;color:#fff;padding:12px}body{margin-bottom:60px}", `${lines}<div class="b">Contact</div>`],
     ["a bar that sticks", ".b{position:sticky;bottom:0;background:#1f2937;color:#fff;padding:12px}", `${lines}<div class="b">Contact</div>`],
     ["lines that fade in while scrolling", "@keyframes in{from{opacity:0}}p{animation:in linear both;animation-timeline:view();animation-range:entry}"],
+    ["a first part as high as its scroll box", ".c{height:100vh;overflow-y:auto}.h{height:100%;background:#234;color:#fff}", `<div class="c"><div class="h">Robin</div>${lines}</div>`],
+    ["parts as high as their scroll box", ".c{height:100vh;overflow-y:auto}.c p{height:20%;margin:0}", `<div class="c">${lines}</div>`],
+    ["two columns that scroll on their own", ".g{display:flex;height:100vh}.g div{flex:1;overflow-y:auto}p{line-height:3}", `<div class="g"><div>${lines.slice(0, lines.indexOf("<p>Line 34 "))}</div><div>${lines.slice(lines.indexOf("<p>Line 34 "))}</div></div>`],
   ])("reads a long page with %s", async (_, style, body = lines) => {
     const { visibleText, hidden, limits } = await inspect(`<!doctype html><title>CV</title><style>${style}</style>${body}`);
     expect({ hidden, limits }).toEqual({ hidden: [], limits: [] });
@@ -762,6 +781,8 @@ describe("HTML files", () => {
     expect(await read(strict("", "<p>Robin Example</p>"), "cv.xhtml")).toMatchObject({ visibleText: "Robin Example", hidden: [], limits: [] });
     expect(await read(strict("<style><![CDATA[.m{color:#fff}]]></style>", `<p>Robin Example</p><p class="m">${SECRET}</p>`), "cv.xhtml")).toMatchObject({ visibleText: "Robin Example", hidden: [{ reason: "low_contrast", text: SECRET }] });
     expect(await read(`<html xmlns="http://www.w3.org/1999/xhtml"><body><p>Robin Example</p></body></html>`, "cv.xhtml")).toMatchObject({ visibleText: "Robin Example", hidden: [], limits: [] });
+    // Outside of a drawing, this is no picture.
+    expect(await read(strict("", `<p>Robin Example</p><image href="x.png" style="display:block;width:9px;height:9px"/>`), "cv.xhtml")).toMatchObject({ visibleText: "Robin Example", hidden: [], limits: [] });
     expect(await read(`<?xml-stylesheet href="data:text/css,p{color:white}"?>${strict("", "<p>Robin Example</p>").slice(21)}`, "cv.xhtml")).toMatchObject({ limits: ["effects"] });
     expect(await read(strict("", `<p>Robin Example</p><p style="color:#fff"><![CDATA[${SECRET}]]></p><x xmlns="urn:x" style="position:sticky">.</x>`), "cv.xhtml")).toMatchObject({ hidden: [{ reason: "low_contrast", text: SECRET }] });
     expect(await read(strict("", "<p>Robin Example</p>").replace("</body>", `</body><p style="color:#fff">${SECRET}</p>`), "cv.xhtml")).toMatchObject({ hidden: [{ reason: "low_contrast", text: SECRET }], limits: ["effects"] });
@@ -844,6 +865,12 @@ describe("HTML files", () => {
     ["a picture in a drawing that stands out of it", `<div style="position:relative"><p>readable</p><svg style="position:absolute;left:0;top:0;width:9px;height:9px;overflow:visible"><image href="https://example.org/x.png"/></svg></div>`],
     ["a slow start in a part of the page", `<style>.s p{transition:opacity 99999s}@scope (.s){@starting-style{:scope > p{opacity:0}}}</style><div class="s"><p>readable</p></div>`],
     ["more boxes that move than it can remember", `<style>@keyframes w{to{transform:translateX(3px)}}.d{position:absolute;left:0;top:0;width:9px;height:9px;animation:w 9s linear infinite}</style>${"<i class='d'></i>".repeat(420)}<p>readable</p>`],
+    ["letters blurred by a drawing", `<svg width="0" height="0"><filter id="f"><feGaussianBlur in="SourceGraphic" stdDeviation="0 6"/></filter></svg><p style="filter:url(#f)">readable</p>`],
+    ["a picture from another server in a part of an element", `<style>.m{position:relative}.m::before{content:url(https://example.org/cover.png);position:absolute;left:0;top:-10px}</style><p class="m">readable</p>`],
+    ["letters of any language that are set backwards", `<p><bdo dir="rtl">\u0427\u0438\u0442\u0430\u0435\u043c\u043e</bdo> readable</p>`],
+    ["a filter that changes by itself", `<svg width="0" height="0"><filter id="f"><feComponentTransfer><feFuncA type="linear" slope="1"><animate attributeName="slope" to="0" begin=".5s" dur="1s" fill="freeze"/></feFuncA></feComponentTransfer></filter></svg><p style="filter:url(#f)">readable</p>`],
+    ["a moving picture with a loose sign in its address", `<div style="position:relative"><p>readable</p><img alt="" style="position:absolute;left:0;top:0;width:100%;height:100%" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><rect width='100%' height='100%' fill='none'><set attributeName='fill' to='white' begin='1s'/></rect></svg>"></div>`],
+    ["a rule in a rule that is too long to follow", `<style>p{html:has(link[href="${"x".repeat(5100)}"]) &{color:#fff}}</style><link rel="x" href="${"x".repeat(5100)}"><p>readable</p>`],
   ])("says that it cannot judge %s", async (_, body) => {
     expect((await inspect(page(body))).limits).toContain("effects");
   });
@@ -864,6 +891,32 @@ describe("HTML files", () => {
     ["a box that is not there then", passing(".m{background:#fff}", `<p>readable</p><div class="m"></div>`, "visibility:hidden", "visibility:visible")],
     ["a child of a box without a size", passing(".m{width:0;height:0}.m i{position:absolute;width:700px;height:60px;background:#fff}", `<p>readable</p><div class="m"><i></i></div>`)],
     ["a dark ground for white letters that is there only then", passing(".m{z-index:-1;background:#000}.w p{color:#fff}", mover, "transform:none", "transform:translateX(3000px)")],
+    ["a first line that has its own colour", passing(".w{background:#222}.w p{color:#000}.w::first-line{color:#fff}.m{z-index:-1;background:#fff}", mover)],
+    ["a cover that leaves a large box", passing(`.m{height:60px}.m b{position:absolute;left:calc(550px - 200%);width:calc(700px - 200%);height:60px;background:#fff}.w p{padding-left:400px}`, `<p>readable</p><div class="m"><b></b>${"<i></i>".repeat(70)}</div>`, "width:300px", "width:100px")],
+    ["what shows through a card", passing(".m{z-index:-1;background:#fff}.w,.c{background:#222;color:#fff}.c{opacity:.4;height:60px}", `<div class="m"></div><div class="c"><p>readable</p></div>`)],
+    ["words that stand out of a card", passing(".m{z-index:-1;background:#fff}.w,.c{background:#222;color:#fff}.c{width:9px;height:60px}", `<div class="m"></div><div class="c"><p>readable</p></div>`)],
+    ["a card that is cut off", passing(".m{z-index:-1;background:#fff}.w,.c{background:#222;color:#fff}.x{overflow:hidden;width:0;height:0}.c p{position:absolute;left:0;top:0}", `<div class="m"></div><div class="x"><div class="c"><p>readable</p></div></div>`)],
+    ["a text that waits outside of its box", passing(".w{height:30px;overflow:hidden}.w p{position:static;height:30px;width:auto;padding:0}", `<p class="m">readable</p>`, "transform:none", "transform:translateY(27px)")],
+    ["a dark ground for white letters that fades in", passing(".m{z-index:-1;background:#000}.w p{color:#fff}", mover, "opacity:1", "opacity:0")],
+    ["a dark ground in strips", passing(".m{z-index:-1;height:7px;background:#000}.w p{color:#fff}", `${Array.from({ length: 9 }, (_, index) => `<div class="m" style="top:${index * 7}px"></div>`).join("")}<p>readable</p>`, "transform:none", "transform:translateX(3000px)")],
+    ["a dark ground on a pale pane beside the text", passing(".w{background:#222}.w p{color:#fff;position:relative}.o{position:absolute;inset:0;background:#fff}.m{background:#000}", `<div class="o"></div>${mover}`, "transform:none", "transform:translateX(3000px)")],
+    ["a cover before a text in a room of its own", passing(".m{z-index:1;background:#fff}.r{transform-style:preserve-3d}.r p{position:relative;z-index:5}", `<div class="r"><p>readable</p></div><div class="m"></div>`)],
+    ["a pane that turns the colours around", passing(".w p{color:#fff;position:relative}.m{background:#000}.o{position:absolute;inset:0;background:#fff;mix-blend-mode:difference}", `<div class="m"></div><div class="o"></div><p>readable</p>`)],
+    ["a gradient all around the wheel of colours", passing(".m{z-index:-1;background:linear-gradient(in hsl longer hue,#ffe,#ffe)}", mover)],
+    ["a thin cover that gets dense", passing(".m{background:#fff}", `<p>readable</p><div class="m"></div>`, "opacity:.5", "opacity:1")],
+    ["many boxes that fade a little", passing(".w .m{position:static}", `${"<div class='m'>".repeat(6)}<p>readable</p>${"</div>".repeat(6)}`, "opacity:1", "opacity:.5")],
+    ["a cover that two animations move", passing("@keyframes n{0%,96%,99%,100%{left:0}96.5%,98.5%{left:3000px}}.m{background:#fff;animation:m 30.636s linear infinite,n 30.636s linear infinite}", `<p>readable</p><div class="m"></div>`)],
+    ["a wide edge that gets a colour", passing(".m{height:0;border:solid #0000;border-width:30px 0}", `<p>readable</p><div class="m"></div>`, "border-color:#0000", "border-color:#fff")],
+    ["a shadow inside a box over the text", passing("", `<p>readable</p><div class="m"></div>`, "box-shadow:inset 0 0 0 0 #fff", "box-shadow:inset 0 0 0 99px #fff")],
+    ["a shadow inside the box of the text", passing(".w p{position:static}", `<p class="m">readable</p>`, "box-shadow:inset 0 0 0 0 #222", "box-shadow:inset 0 0 0 99px #222")],
+    ["letters in a cloud of their own colour", passing(".w p{position:static}", `<p class="m">readable</p>`, "text-shadow:none", `text-shadow:${Array.from({ length: 12 }, () => "0 0 6px #222").join()}`)],
+    ["red letters that turn grey", passing(".w p{position:static;color:#f00;background:#363636}", `<p class="m">readable</p>`, "filter:none", "filter:grayscale(1)")],
+    ["letters that turn grey on a grey pane beside them", passing(".w p{position:relative;color:#000}.m{width:auto;height:auto}.o{position:absolute;inset:0;background:#777}", `<div class="o"></div><p class="m">readable</p>`, "color:#000", "color:#777")],
+    ["a gradient in the letters that moves on", passing(".w p{position:static;background:linear-gradient(90deg,#fff 50%,#888 50%) 0/200%;-webkit-background-clip:text;color:transparent}", `<p class="m">readable</p>`, "background-position:100% 0", "background-position:0 0")],
+    ["white letters in a drawing", passing("body{background:#123}.m{z-index:-1;background:#fff}", `<div class="m"></div><svg width="500" height="60"><text x="10" y="30" fill="#fff">readable</text></svg>`)],
+    ["a cover before the heading of a part that opens", passing(".m{background:#fff}summary{position:relative;padding:20px 0}", `<details open><div class="m"></div><summary>readable</summary></details>`)],
+    ["a shape in a drawing that comes and goes", page(`<div style="position:relative"><p>readable</p><svg width="700" height="60" style="position:absolute;left:0;top:0;overflow:visible"><path fill="none" stroke="#fff" stroke-width="60"><animate attributeName="d" calcMode="discrete" dur="30.6s" repeatCount="indefinite" keyTimes="0;.96;.99" values="M0 30H700;M3000 30H3700;M0 30H700"/></path></svg></div>`)],
+    ["the end of a line in a drawing", page(`<div style="position:relative"><p>readable</p><svg width="700" height="60" style="position:absolute;left:0;top:0"><marker id="m" markerWidth="700" markerHeight="60" markerUnits="userSpaceOnUse"><rect width="700" height="60" fill="#fff"/></marker><path marker-start="url(#m)"><animate attributeName="d" calcMode="discrete" dur="30.6s" repeatCount="indefinite" keyTimes="0;.96;.99" values="M0 0h1;M3000 0h1;M0 0h1"/></path></svg></div>`)],
   ])("notices %s, even if the picture does not show it", async (_, html) => {
     expect((await inspect(html)).limits).toContain("effects");
   });

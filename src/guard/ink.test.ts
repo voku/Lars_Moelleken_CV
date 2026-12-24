@@ -22,6 +22,11 @@ describe("Index of boxes", () => {
     expect(index.isFull).toBe(true);
   });
 
+  it("leaves no empty round behind for a piece that found no room", () => {
+    const tooMuch = { id: 1, boxes: [...Array.from({ length: 4_001 }, () => box(0, 0, 10)), box(900, 900, 10)] };
+    expect(planRounds([tooMuch, { id: 2, boxes: [box(900, 900, 10)] }], 8)).toEqual([[2]]);
+  });
+
   it("never draws two texts in one place without each other in one round, not even on a full page", () => {
     const signs = Array.from({ length: 4_000 }, (_, id) => ({ id, boxes: [box((id % 64) * 1.5, Math.floor(id / 64) * 1.5, 1)] }));
     const words = [4_000, 4_001].map((id) => ({ id, boxes: [box(0, 0, 90)] }));

@@ -14,7 +14,7 @@ export type Picture = Pick<ImageData, "data" | "width" | "height">;
 type Rgb = readonly [number, number, number];
 
 /** Below this contrast a stroke does not count as readable. Light grey print (#ccc on white) still passes. */
-const MIN_CONTRAST = 1.6;
+export const MIN_CONTRAST = 1.6;
 /** Below this, nobody notices that something was printed at all. Large letters are readable from here on. */
 const FAINT_CONTRAST = 1.15;
 /** Difference in colour that is readable without any difference in brightness, for example red on grey. */
@@ -244,5 +244,6 @@ export function planRounds(pieces: readonly Piece[], maxRounds: number): number[
     if (boxes.filter((box) => !placed.add(box, round)).length > 0) continue;
     (rounds[round] ??= []).push(id);
   }
-  return rounds;
+  // A piece that was left out can have kept a round free that nobody else has used.
+  return rounds.filter(Boolean);
 }

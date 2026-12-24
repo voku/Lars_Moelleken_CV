@@ -789,15 +789,20 @@ function patternTexts(list: OperatorList): string[] {
 
 /** Figures that stand so far from the one before them that they are no part of the same number. */
 function farFigures(letters: readonly Letter[]): ReadonlySet<Letter> {
-  const pairs = letters.flatMap((letter, index) => {
+  /** The gaps in each number. */
+  const numbers: { letter: Letter; along: number; beside: number }[][] = [[]];
+  for (const [index, letter] of letters.entries()) {
     const before = letters[index - 1];
-    return before?.placed && letter.placed && isDigit(before) && isDigit(letter) ? [{ letter, ...gapBetween(before.placed, letter.placed) }] : [];
-  });
-  const far = pairs.filter(({ along, beside }) => beside > 0.5 || Math.abs(along) > MAX_FIGURE_GAP);
+    if (before?.placed && letter.placed && isDigit(before) && isDigit(letter)) numbers.at(-1)!.push({ letter, ...gapBetween(before.placed, letter.placed) });
+    else numbers.push([]);
+  }
   // Some numbers are set wide, or from top to bottom. Then all their gaps are the same, and none is large.
   const isEven = (gaps: readonly number[]) => Math.max(...gaps) - Math.min(...gaps) < 0.2 && gaps.every((gap) => Math.abs(gap) < MAX_WIDE_GAP);
-  const isWide = pairs.length > 1 && far.length === pairs.length && isEven(pairs.map(({ along }) => along)) && isEven(pairs.map(({ beside }) => beside));
-  return new Set(isWide ? [] : far.map(({ letter }) => letter));
+  return new Set(numbers.flatMap((pairs) => {
+    const far = pairs.filter(({ along, beside }) => beside > 0.5 || Math.abs(along) > MAX_FIGURE_GAP);
+    const isWide = pairs.length > 1 && far.length === pairs.length && isEven(pairs.map(({ along }) => along)) && isEven(pairs.map(({ beside }) => beside));
+    return isWide ? [] : far.map(({ letter }) => letter);
+  }));
 }
 
 /** The marked parts of a page: first those of the page itself, then those of each form or note on it, in the order they start. */

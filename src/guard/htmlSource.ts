@@ -1,4 +1,4 @@
-import { findIn, parsedRules, selectorsOf, watch } from "./htmlSelectors";
+import { findIn, isLargeRule, parsedRules, selectorsOf, watch } from "./htmlSelectors";
 
 /** Reads the source of a web page, and prepares it so that opening it can neither load nor run nor mislead anything. */
 
@@ -186,16 +186,20 @@ export function disarm(source: Document): boolean {
   const asksFor = (sign: RegExp) => selectors.some((selector) => sign.test(selector));
   // Scripts are switched off here, and some rules can ask for that.
   let isUnsure = rules.some(({ cssText }) => /\(\s*scripting\b/i.test(cssText)) || all("[media],[style]").some((element) => /\(\s*scripting\b/i.test(`${element.getAttribute("media")} ${element.getAttribute("style")}`))
-    || source.querySelector("[autofocus]") !== null && asksFor(/:focus/);
+    // A field that is chosen from the start looks as the page says. This matters only if it changes something else as well.
+    || source.querySelector("[autofocus]") !== null && (asksFor(/:focus-within|:focus(?:-visible)?[^\s>+~,()]*[\s>+~)]/) || rules.some((rule) => "selectorText" in rule && /:focus/.test(String(rule.selectorText)) && isLargeRule(rule)));
   for (const element of all("[autofocus]")) element.removeAttribute("autofocus");
   for (const meta of source.querySelectorAll("meta[http-equiv]")) {
     const name = meta.getAttribute("http-equiv")!.trim().toLowerCase();
     const content = meta.getAttribute("content") ?? "";
-    isUnsure ||= name === "refresh" && /url/i.test(content) || name === "default-style" && content !== "" || name === "content-language" && asksFor(/:lang\(/)
+    isUnsure ||= name === "refresh" && /url/i.test(content) || name === "default-style" && content !== "" || name === "content-language" && !source.documentElement.hasAttribute("lang") && asksFor(/:lang\(/)
       || name === "content-security-policy" && isBlocking(content, source);
   }
   for (const element of all("script,link,base,meta,iframe,frame")) {
+    const address = /frame$/.test(element.localName) ? element.getAttribute("src") : null;
     for (const { name } of [...element.attributes]) if (/^(?:src|srcdoc|href|xlink:href|rel|target|http-equiv|type|imagesrcset)$/i.test(name)) element.removeAttribute(name);
+    // Many rules ask for a part of the address. This one leads nowhere.
+    if (address !== null) element.setAttribute("src", `about:blank#${address}`);
     if (element.localName === "script") {
       element.setAttribute("type", "text/plain");
       element.textContent = "";

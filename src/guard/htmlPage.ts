@@ -119,11 +119,19 @@ export function frameOf(style: CSSStyleDeclaration, side: "width" | "height"): n
   return style.boxSizing === "border-box" ? 0 : edges.reduce((sum, edge) => sum + px(style.getPropertyValue(`padding-${edge}`)) + px(style.getPropertyValue(`border-${edge}-width`)), 0);
 }
 
+/** All colours in a value, as the browser writes them down. */
+export const colorsIn = (value: string): ReturnType<typeof parseColor>[] => (value.match(/(?:rgb|color|ok|la|lc|h)[\w-]*\([^()]*\)/g) ?? []).map(parseColor);
+/** The pictures or shadows that lie on top of each other, one by one. */
+export const layersOf = (value: string): string[] => value.match(/(?:[^,()]|\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\))+/g) ?? [];
+
 /** How far its shadow and its outline reach out of a box. */
 export function edgeOf({ boxShadow, outlineStyle, outlineWidth, outlineOffset }: CSSStyleDeclaration): number {
-  const lengths = boxShadow === "none" || boxShadow.includes("inset") ? [] : boxShadow.replace(/\([^)]*\)/g, "").match(/-?[\d.]+px/g) ?? [];
-  return Math.max(lengths.reduce((sum, value) => sum + Math.abs(px(value)), 0), outlineStyle === "none" ? 0 : px(outlineWidth) + px(outlineOffset));
+  const shadows = layersOf(boxShadow).filter((shadow) => shadow !== "none" && !shadow.includes("inset"));
+  return Math.max(...shadows.map(lengthOf), outlineStyle === "none" ? 0 : px(outlineWidth) + px(outlineOffset));
 }
+
+/** The lengths of a shadow taken together. */
+export const lengthOf = (shadow: string): number => (shadow.replace(/\([^)]*\)/g, "").match(/-?[\d.]+px/g) ?? []).reduce((sum, value) => sum + Math.abs(px(value)), 0);
 
 /** How far a drawing of a box can lie away from it: another shadow, the box in a mirror, or its frame. */
 function shiftOf(style: CSSStyleDeclaration, { width, height }: DOMRect): number {
@@ -136,9 +144,10 @@ function shiftOf(style: CSSStyleDeclaration, { width, height }: DOMRect): number
 
 /** Large and dense enough to hide what is behind it. */
 export function isSolid(style: CSSStyleDeclaration): boolean {
-  const { backgroundColor, backgroundImage, content, borderTopWidth, borderLeftWidth, borderBottomWidth, borderRightWidth } = style;
-  const colors = [backgroundColor, ...backgroundImage.match(/(?:rgb|color|ok|la|lc|h)[\w-]*\([^()]*\)/g) ?? []];
-  return colors.some((color) => parseColor(color)[3] > 0.5) || backgroundImage.includes("url(") || /[^\s"]/.test(content.replace(/^(?:none|normal)$/, ""))
+  const { backgroundColor, backgroundImage, content, boxShadow, borderTopWidth, borderLeftWidth, borderBottomWidth, borderRightWidth } = style;
+  // Several thin layers are as good as a dense one.
+  const alpha = layersOf(backgroundImage).reduce((sum, layer) => sum + Math.max(0, ...colorsIn(layer).map((color) => color[3])), parseColor(backgroundColor)[3]);
+  return alpha > 0.5 || layersOf(boxShadow).some((shadow) => shadow.includes("inset") && lengthOf(shadow) > 20) || backgroundImage.includes("url(") || /[^\s"]/.test(content.replace(/^(?:none|normal)$/, ""))
     || [borderTopWidth, borderLeftWidth, borderBottomWidth, borderRightWidth].some((width) => px(width) >= 8) || edgeOf(style) > 20;
 }
 
@@ -164,8 +173,8 @@ export function partBox(view: Window, element: Element, part: string): Box | nul
   }
   const [x = 0, y = 0] = style.transformOrigin.split(" ").map(px);
   const [across = "0", down = "0"] = isSet(style.translate) ? style.translate.split(" ") : [];
-  const lengthOf = (value: string, size: number) => (value.endsWith("%") ? px(value) / 100 * size : px(value));
-  const turn = new DOMMatrix().translateSelf(left + x + lengthOf(across, width), top + y + lengthOf(down, height)).multiplySelf(new DOMMatrix(isSet(style.transform) ? style.transform : "none")).translateSelf(-x, -y);
+  const partOf = (value: string, size: number) => (value.endsWith("%") ? px(value) / 100 * size : px(value));
+  const turn = new DOMMatrix().translateSelf(left + x + partOf(across, width), top + y + partOf(down, height)).multiplySelf(new DOMMatrix(isSet(style.transform) ? style.transform : "none")).translateSelf(-x, -y);
   const corners = [[0, 0], [width, 0], [0, height], [width, height]].map(([cornerX, cornerY]) => turn.transformPoint({ x: cornerX, y: cornerY }));
   const edge = edgeOf(style);
   return {
@@ -185,7 +194,7 @@ export function extentOf(page: Page, element: Element): Box | null {
     const style = page.style(part);
     if (style.visibility !== "visible" || style.display === "none") return [];
     const edge = edgeOf(style) + shiftOf(style, place);
-    const own = edge > 20 || width > 0 && height > 0 ? [{ left: left - edge, top: top - edge, right: right + edge, bottom: bottom + edge }] : [];
+    const own = edge >= 8 || width > 0 && height > 0 ? [{ left: left - edge, top: top - edge, right: right + edge, bottom: bottom + edge }] : [];
     return [...own, ...PARTS.flatMap((name) => partBox(page.view, part, name) ?? [])];
   });
   boxes.push(...page.texts.filter((text) => element.contains(text) && page.style(text.parentElement!).visibility === "visible").flatMap((text) => page.linesOf(text)));
