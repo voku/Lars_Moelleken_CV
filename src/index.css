@@ -125,3 +125,28 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ────────────────────────────────────────────────────────────────
+   Printing: keeps the dark boxes readable and entries in one piece
+   ──────────────────────────────────────────────────────────────── */
+@media print {
+  body {
+    print-color-adjust: exact;
+  }
+
+  nav,
+  .language-switch {
+    display: none;
+  }
+
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+
+  article,
+  li,
+  dl > div {
+    break-inside: avoid;
+  }
+}

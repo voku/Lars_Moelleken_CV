@@ -1,7 +1,7 @@
 import {
   AlertTriangle, ArrowRight, Code2, FileSearch, FileText, Lightbulb, Mail, Terminal, UserCheck, Users, Wrench, Zap, type LucideIcon,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CV_2026, localizePeriod, type CvLocale } from "../cv2026";
 import { LanguageSwitch } from "../LanguageSwitch";
@@ -63,7 +63,8 @@ function CvPage({ locale }: { readonly locale: CvLocale }) {
       <LanguageSwitch page="cv" locale={locale} />
 
       <main>
-        <header className="page-header border-b pt-20 pb-12 sm:py-20 lg:py-24">
+        {/* Reader modes throw the introduction away unless "main" is part of its id. */}
+        <header id="main-intro" className="page-header border-b pt-20 pb-12 sm:py-20 lg:py-24">
           <div className="page-header-backdrop" aria-hidden="true" />
           <div className="relative z-10 mx-auto max-w-4xl px-6 lg:px-8">
             <p className="mb-4 flex items-center gap-3 text-sm font-medium text-blue-700">
@@ -79,20 +80,21 @@ function CvPage({ locale }: { readonly locale: CvLocale }) {
             <nav aria-label={texts.sections} className="mb-8">
               <div className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:thin]">
                 {texts.navigation.map(({ target, label }) => (
-                  <a
-                    key={target}
-                    href={`#${target}`}
-                    className="inline-flex min-h-10 shrink-0 items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold tracking-wide text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 sm:text-sm"
-                  >
-                    {label}
-                  </a>
+                  <Fragment key={target}>
+                    <a
+                      href={`#${target}`}
+                      className="inline-flex min-h-10 shrink-0 items-center rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold tracking-wide text-slate-700 transition-colors hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700 sm:text-sm"
+                    >
+                      {label}
+                    </a>{" "}
+                  </Fragment>
                 ))}
               </div>
             </nav>
 
             <div className="mb-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-              <a href={`mailto:${person.email}`} className={BUTTON}><Mail className="h-4 w-4" aria-hidden="true" />{person.email}</a>
-              {person.profiles.slice(0, 2).map(({ label, url }) => <a key={url} href={url} rel="me" className={BUTTON}>{label}</a>)}
+              <a href={`mailto:${person.email}`} className={BUTTON}><Mail className="h-4 w-4" aria-hidden="true" />{person.email}</a>{" "}
+              {person.profiles.slice(0, 2).map(({ label, url }) => <Fragment key={url}><a href={url} rel="me" className={BUTTON}>{label}</a>{" "}</Fragment>)}
             </div>
 
             <Tags items={TAGS} />
@@ -105,7 +107,7 @@ function CvPage({ locale }: { readonly locale: CvLocale }) {
               {texts.impact.map(({ label, value, detail }) => (
                 <div key={label} className={CARD}>
                   <dt className={LABEL}>{label}</dt>
-                  <dd className="mt-1 text-2xl font-extrabold text-gray-900">{value}</dd>
+                  <dd className="mt-1 text-2xl font-bold text-gray-900">{value}</dd>
                   <dd className="mt-2 text-sm text-gray-600">{detail}</dd>
                 </div>
               ))}
@@ -155,19 +157,19 @@ function CvPage({ locale }: { readonly locale: CvLocale }) {
           <Section id="open_source" headingId="oss-heading" icon={Code2} title="Open Source">
             <div className="space-y-8 rounded-2xl bg-gray-900 p-5 text-white sm:p-8">
               <p className="text-lg text-gray-200">{texts.openSource}</p>
-              <dl className="grid gap-4 sm:grid-cols-3">
+              <ul className="grid gap-4 sm:grid-cols-3">
                 {texts.openSourceNumbers.map(({ value, label, source }) => (
-                  <div key={label} className="flex flex-col-reverse justify-end rounded-xl bg-gray-800 p-4 text-center">
-                    <dt className="mt-1 text-xs text-gray-300">{label} (<a className="underline hover:text-white" href={source.url}>{source.text}</a>)</dt>
-                    <dd className="text-2xl font-extrabold text-blue-300">{value}</dd>
-                  </div>
+                  <li key={label} className="rounded-xl bg-gray-800 p-4 text-center">
+                    <strong className="block text-2xl font-bold text-blue-300">{value}</strong>{" "}
+                    <span className="mt-1 block text-xs text-gray-300">{label} (<a className="underline hover:text-white" href={source.url}>{source.text}</a>)</span>
+                  </li>
                 ))}
-              </dl>
+              </ul>
               <ul className="grid gap-4 sm:grid-cols-2">
                 {CV_2026.libraries.map((library) => (
                   <li key={library.name} data-project={library.name} className="space-y-2 rounded-lg border border-gray-700 bg-gray-800 p-5">
                     <h3 className="flex flex-wrap items-baseline justify-between gap-2">
-                      <a className={DARK_LINK} href={repository(library.name)}>{library.name}</a>
+                      <a className={DARK_LINK} href={repository(library.name)}>{library.name}</a>{" "}
                       <span className="text-xs font-normal text-gray-300">{texts.since} {library.since}</span>
                     </h3>
                     <p className="text-sm leading-relaxed text-gray-200">{library.description[locale]}</p>
@@ -179,7 +181,7 @@ function CvPage({ locale }: { readonly locale: CvLocale }) {
                 <h3 className="mb-4 text-xl font-bold">{texts.projectsTitle}</h3>
                 <ul className="grid gap-4 sm:grid-cols-2">
                   {CV_2026.projects.map(({ label, description, repositories }) => (
-                    <li key={label.en} data-project={label.en} className="space-y-2 rounded-lg border border-gray-700 bg-gray-800 p-5">
+                    <li key={label.en} data-project={label[locale]} className="space-y-2 rounded-lg border border-gray-700 bg-gray-800 p-5">
                       <h4 className="font-semibold">{label[locale]}</h4>
                       <p className="text-sm leading-relaxed text-gray-200">{description[locale]}</p>
                       <ul className="flex flex-wrap gap-x-4 gap-y-1">

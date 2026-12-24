@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import type { CvLocale } from "./cv2026";
 import { PAGES, type PageKind } from "./seo/pages";
 
@@ -6,15 +7,16 @@ export function LanguageSwitch({ page, locale }: { readonly page: PageKind; read
   return (
     <nav className="language-switch" aria-label={locale === "de" ? "Sprache" : "Language"}>
       {(["de", "en"] as const).map((target) => (
-        <a
-          key={target}
-          href={new URL(PAGES[page][target].url).pathname}
-          hrefLang={target}
-          lang={target}
-          aria-current={locale === target ? "page" : undefined}
-        >
-          {target.toUpperCase()}
-        </a>
+        <Fragment key={target}>
+          <a
+            href={new URL(PAGES[page][target].url).pathname}
+            hrefLang={target}
+            lang={target}
+            aria-current={locale === target ? "page" : undefined}
+          >
+            {target.toUpperCase()}
+          </a>{" "}
+        </Fragment>
       ))}
     </nav>
   );

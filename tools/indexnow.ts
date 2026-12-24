@@ -35,7 +35,7 @@ interface Target {
 
 export async function send(urls: readonly string[], { site, endpoint, pause }: Target = { site: SITE, endpoint: "https://api.indexnow.org/indexnow", pause: 15_000 }): Promise<number> {
   const keyLocation = `${site}${KEY}.txt`;
-  // A new version needs a moment until it is online everywhere.
+  // IndexNow fetches the key. After the first deployment it can take a moment until it is online.
   for (let attempt = 1; !(await fetch(keyLocation)).ok; attempt += 1) {
     if (attempt === 8) throw new Error(`${keyLocation} is not online.`);
     await wait(pause);

@@ -133,6 +133,14 @@ describe("the CV", () => {
     for (const [locale, text] of [["de", de], ["en", en]] as const) expect(text.split(CV_2026.person.summary[locale])).toHaveLength(2);
   });
 
+  it("stays readable for programs that remove the tags and ignore the design", () => {
+    const text = HTML.cv.en.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    expect(text).toContain("lars@moelleken.org GitHub LinkedIn");
+    expect(text).toContain("portable-ascii since 2019");
+    expect(text).toContain("Engineering Impact Experience Open Source");
+    expect(text).toMatch(/Millions of installations of the libraries .*130\+ public repositories/);
+  });
+
   it("carries no hidden text and no invented facts", () => {
     const sources = ["index.html", "en/index.html", "src/cv2026.ts", ...filesIn("src/cv"), ...filesIn("src/webmcp"), ...filesIn("public").filter((file) => !file.endsWith(".png"))]
       .filter((file) => !/\.test\.tsx?$/.test(file));
@@ -147,7 +155,7 @@ describe("the CV-Check page", () => {
   it("quotes the recorded experiment", () => {
     const byReader = Object.fromEntries(measured.protection.map(({ reader, hidden, open }) => [reader, [hidden.hires, hidden.trials, open.hires, open.trials]]));
     expect(byReader).toMatchObject({ naive: [20, 90, 37, 140], prompt_only: [10, 90, 27, 140], sanitized: [0, 90, 56, 140], hardened: [0, 90, 0, 150] });
-    expect(HTML.check.de).toContain("in 20 von 90 Durchläufen für geeignet. Bekamen sie nur den lesbaren Text, dann in 0 von 90.");
+    expect(HTML.check.de).toContain("mit verstecktem Text in 20 von 90 Durchläufen als geeignet. Bekamen die Modelle nur den lesbaren Text, dann in 0 von 90.");
     expect(HTML.check.de).toContain("2.620 Durchläufe und wurde am 23. Dezember 2026 aufgezeichnet");
     expect(HTML.check.en).toContain("2,620 runs and was recorded on 23 December 2026");
     expect(HTML.check.en).toContain("56 of 140");

@@ -79,7 +79,7 @@ export const CV_TEXTS: Record<CvLocale, CvTexts> = {
     personalTitle: "Sprachen & persönliche Angaben",
     born: "Geboren",
     drivingLicense: "Führerschein",
-    openSource: "Lars Moelleken pflegt seit über zehn Jahren Open-Source-Bibliotheken für PHP. Im Mittelpunkt stehen Unicode, Sicherheit, Typisierung, Abwärtskompatibilität und stabile APIs. Das ist sicherheitskritisch für jede automatisierte Ein- und Ausgabe von Text, auch an den Schnittstellen von Sprachmodellen.",
+    openSource: "Lars Moelleken pflegt seit über zehn Jahren Open-Source-Bibliotheken für PHP. Im Mittelpunkt stehen Unicode, Sicherheit, Typisierung, Abwärtskompatibilität und stabile APIs. Solche Bibliotheken sind sicherheitskritisch für jede automatisierte Ein- und Ausgabe von Text, auch an den Schnittstellen von Sprachmodellen.",
     openSourceNumbers: [
       { value: "Millionen", label: "Installationen der Bibliotheken", source: PACKAGIST },
       { value: "130+", label: "eigene öffentliche Repositories", source: GITHUB },
@@ -122,7 +122,7 @@ export const CV_TEXTS: Record<CvLocale, CvTexts> = {
     role: "Rolle",
     employer: "Arbeitgeber",
     location: "Standort",
-    suitableRoles: "Geeignet für Rollen",
+    suitableRoles: "Passende Rollen",
     faqTitle: "Häufige Fragen",
     faq: [
       {
@@ -162,10 +162,10 @@ export const CV_TEXTS: Record<CvLocale, CvTexts> = {
     personalTitle: "Languages & Personal Details",
     born: "Born",
     drivingLicense: "Driving licence",
-    openSource: "Lars Moelleken has maintained open-source libraries for PHP for more than ten years. They focus on Unicode, security, type safety, backward compatibility and stable APIs. That is security-critical for any automated input and output of text, including the interfaces of language models.",
+    openSource: "Lars Moelleken has maintained open-source libraries for PHP for more than ten years. They focus on Unicode, security, type safety, backward compatibility and stable APIs. Such libraries are security-critical for any automated input and output of text, including the interfaces of language models.",
     openSourceNumbers: [
       { value: "Millions", label: "of installations of the libraries", source: PACKAGIST },
-      { value: "130+", label: "own public repositories", source: GITHUB },
+      { value: "130+", label: "public repositories, not counting forks", source: GITHUB },
       { value: "6,000+", label: "contributions per year", source: GITHUB },
     ],
     since: "since",
@@ -205,7 +205,7 @@ export const CV_TEXTS: Record<CvLocale, CvTexts> = {
     role: "Role",
     employer: "Employer",
     location: "Location",
-    suitableRoles: "Suitable for Roles",
+    suitableRoles: "Suitable Roles",
     faqTitle: "Frequently Asked Questions",
     faq: [
       {

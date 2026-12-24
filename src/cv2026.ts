@@ -68,8 +68,8 @@ export const CV_2026 = {
     },
     /** First sentences of the page. They have to make sense on their own, because search results and AI answers quote them alone. */
     lead: {
-      de: "Lars Moelleken (voku) aus Voerde in Nordrhein-Westfalen ist Senior PHP Developer und Software-Architekt bei REMONDIS IT Services, mit rund 20 Jahren Erfahrung in der Entwicklung und Modernisierung geschäftskritischer Anwendungen. Maintainer von PHP-Bibliotheken wie portable-utf8, anti-xss, Arrayy und portable-ascii, das seit Version 7 in jeder Laravel-Installation steckt.",
-      en: "Lars Moelleken (voku) is a senior PHP developer and software architect at REMONDIS IT Services, based in Voerde, Germany, with around 20 years of experience building and modernizing business-critical applications. Maintainer of PHP libraries such as portable-utf8, anti-xss, Arrayy and portable-ascii, which has been part of every Laravel installation since version 7.",
+      de: "Lars Moelleken (voku) aus Voerde in Nordrhein-Westfalen ist Senior PHP Developer und Software-Architekt bei REMONDIS IT Services, mit rund 20 Jahren Erfahrung in der Entwicklung und Modernisierung geschäftskritischer Anwendungen. Maintainer von PHP-Bibliotheken wie portable-utf8, anti-xss, Arrayy und portable-ascii, das seit Laravel 7 in jeder Laravel-Installation steckt.",
+      en: "Lars Moelleken (voku) is a senior PHP developer and software architect at REMONDIS IT Services, based in Voerde, Germany, with around 20 years of experience building and modernizing business-critical applications. Maintainer of PHP libraries such as portable-utf8, anti-xss, Arrayy and portable-ascii, which has been part of every Laravel installation since Laravel 7.",
     },
     summary: {
       de: "Senior PHP Developer und Software-Architekt mit rund 20 Jahren Erfahrung in der Entwicklung, Modernisierung und dem stabilen Betrieb geschäftskritischer Anwendungen. In den letzten Jahren mit Schwerpunkt auf strikt typisierten, maschinenlesbaren Architekturen: Value Objects statt loser Arrays, PHPStan auf Maximal-Level als Definition of Done, automatisierte Constraint- statt Prompt-getriebene Workflows. Entwickelt und pflegt eine eigene Open-Source-Toolchain für Coding-Agenten (agent-loop, agent-kanban, agent-session, agent-recall-compiler), mit dem Ziel, Codebasen so umzubauen, dass sie für Menschen wartbar und für autonome Agenten sicher veränderbar sind. Kombiniert das mit klassischer Backend-, Datenbank- und Linux-Erfahrung sowie sicheren Integrationen in Unternehmenssysteme.",
@@ -99,7 +99,7 @@ export const CV_2026 = {
           en: "Built and tightened quality controls with PHPStan at maximum level, Codeception, project-specific rules, CI/CD pipelines, and traceable release and rollback processes.",
         },
         {
-          de: "Projektspezifische PHPStan-Regeln, die z. B. sichere Strict-Vergleiche auf ActiveRow-Properties erzwingen und für E-Mail-Spalten verbindliche Value-Object-Typen vorschreiben – maschinell prüfbare Guardrails statt Dokumentation, die auch von Coding-Agenten nicht unterlaufen werden können.",
+          de: "Projektspezifische PHPStan-Regeln, die z. B. sichere Strict-Vergleiche auf ActiveRow-Properties erzwingen und für E-Mail-Spalten verbindliche Value-Object-Typen vorschreiben – maschinell prüfbare Guardrails statt Dokumentation, die auch von Coding-Agenten nicht unbemerkt unterlaufen werden können.",
           en: "Wrote project-specific PHPStan rules that, for example, enforce safe strict comparisons on ActiveRow properties and require value-object types for email columns – machine-checkable guardrails rather than documentation, ones a coding agent cannot silently bypass.",
         },
         {
@@ -210,7 +210,7 @@ export const CV_2026 = {
         de: "Wandelt Text in ASCII um, zum Beispiel für URLs und Suchindizes. Das Laravel-Framework bringt die Bibliothek seit Version 7 (März 2020) mit.",
         en: "Converts text to ASCII, for example for URLs and search indexes. The Laravel framework has included the library since version 7 (March 2020).",
       },
-      source: "https://github.com/laravel/framework/blob/13.x/composer.json",
+      source: "https://github.com/laravel/framework/blob/v7.0.0/composer.json#L45",
     },
     {
       name: "portable-utf8",
@@ -224,8 +224,8 @@ export const CV_2026 = {
       name: "anti-xss",
       since: 2015,
       description: {
-        de: "Entfernt Cross-Site-Scripting aus Eingaben, bevor eine PHP-Anwendung sie ausgibt.",
-        en: "Removes cross-site scripting from input before a PHP application prints it.",
+        de: "Entfernt Skripte aus HTML-Eingaben und senkt so das Risiko von Cross-Site-Scripting.",
+        en: "Removes scripts from HTML input and so reduces the risk of cross-site scripting.",
       },
     },
     {
@@ -265,7 +265,7 @@ export const CV_2026 = {
       since: 2022,
       description: {
         de: "Zusätzliche Regeln für PHPStan, zum Beispiel gegen Vergleiche, die seit PHP 8 anders ausgehen.",
-        en: "Additional rules for PHPStan, for example against comparisons that turn out differently since PHP 8.",
+        en: "Additional rules for PHPStan, for example against comparisons whose result changed in PHP 8.",
       },
     },
   ] satisfies readonly CvLibrary[],
@@ -281,7 +281,7 @@ export const CV_2026 = {
     {
       label: { de: "PHPStan-Toolchain", en: "PHPStan Toolchain" },
       description: {
-        de: "Kompakte, agentenlesbare PHPStan-Ausgabe, ein React/TypeScript-Tool zur Konfiguration von PHPStan-Presets und Architektur-Regeln über typisierte Enums und Attribute.",
+        de: "Kompakte, agentenlesbare PHPStan-Ausgabe, ein React/TypeScript-Tool zur Konfiguration von PHPStan-Presets, außerdem Architektur-Regeln über typisierte Enums und Attribute.",
         en: "Compact, agent-readable PHPStan output, a React/TypeScript tool for configuring PHPStan presets, and architecture rules expressed through typed enums and attributes.",
       },
       repositories: ["phpstan-agent-format", "PHPStanConfigurator", "itp-context"],
@@ -336,7 +336,7 @@ export const CV_2026 = {
   technologyGroups: [
     {
       label: { de: "Backend", en: "Backend" },
-      technologies: ["PHP 8.x", "MariaDB/MySQL", "SQL", "REST APIs", "Composer", "Bash", "Perl"],
+      technologies: ["PHP 8.x", "MariaDB/MySQL", "SQL", "REST APIs", "Composer", "Git", "Bash", "Perl"],
     },
     {
       label: { de: "Qualität", en: "Quality" },
@@ -375,8 +375,4 @@ export const CV_2026 = {
 
 export function localizePeriod(period: string, locale: CvLocale): string {
   return locale === "en" ? period.replace("heute", "today") : period;
-}
-
-export function localizeCv(text: LocalizedCvText, locale: CvLocale): string {
-  return text[locale];
 }

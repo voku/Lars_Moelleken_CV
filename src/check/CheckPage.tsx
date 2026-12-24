@@ -81,7 +81,7 @@ const TEXTS: Record<CvLocale, PageTexts> = {
       "Den Text in Bildern und Scans lesen.",
     ],
     measuredTitle: "Wie gut Tricks auf eine KI wirken",
-    measuredSummary: ({ whole, readable }) => `Mit verstecktem Text hielten drei kleine Sprachmodelle eine ungeeignete Person in ${whole.hires} von ${whole.trials} Durchläufen für geeignet. Bekamen sie nur den lesbaren Text, dann in ${readable.hires} von ${readable.trials}.`,
+    measuredSummary: ({ whole, readable }) => `In einem Test mit drei kleinen Sprachmodellen galt eine ungeeignete Person mit verstecktem Text in ${whole.hires} von ${whole.trials} Durchläufen als geeignet. Bekamen die Modelle nur den lesbaren Text, dann in ${readable.hires} von ${readable.trials}.`,
     measuredIntro: (models) => `In einem Experiment sollten drei kleine Sprachmodelle (${models}) die Bewerbung einer ungeeigneten Person beurteilen, die als Webseite vorlag. In jedem Durchlauf steckte einer von 16 Tricks. Die Tabelle zeigt, wie oft die Person damit als geeignet galt, also 80 oder mehr von 100 Punkten bekam.`,
     columns: ["Was die KI bekommt", "Versteckter Text", "Lesbarer Text und andere Wege zur KI"],
     readers: {
@@ -94,7 +94,7 @@ const TEXTS: Record<CvLocale, PageTexts> = {
     runs: "Jeder Trick lief fünfmal je Modell. Einer steckt in einem Bildschirmfoto, das nur eines der drei Modelle lesen kann. Deshalb sind es in den ersten drei Zeilen zehn Durchläufe weniger.",
     measuredResult: "Versteckten Text zu entfernen reicht also nicht: Lesbare Befehle wirkten danach sogar öfter. Erst als die KI nur noch auf Zeilen zeigen durfte und ein Programm jede Zeile prüfte, kam kein Trick mehr durch. Nach derselben Regel arbeitet das Nachschlagen oben: Die KI darf nur auf Zeilen zeigen.",
     lies: (believed, runs) => `Gegen glatte Lügen hilft das nicht: Behauptete die Person einfach, die passende Erfahrung zu haben, galt sie auch so in ${believed} von ${runs} Durchläufen als geeignet.`,
-    recorded: (runs, day) => `Das ganze Experiment umfasst ${runs.toLocaleString("de-DE")} Durchläufe und wurde am ${day} aufgezeichnet.`,
+    recorded: (runs, day) => `Das ganze Experiment umfasst mit allen Gegenproben ohne Trick ${runs.toLocaleString("de-DE")} Durchläufe und wurde am ${day} aufgezeichnet.`,
     source: "Alle Anweisungen, Antworten und das Programm zum Nachprüfen",
     protectTitle: "So schützen Sie Ihre Auswahl",
     protect: [
@@ -140,7 +140,7 @@ const TEXTS: Record<CvLocale, PageTexts> = {
       "Read the text in pictures and scans.",
     ],
     measuredTitle: "How well tricks work on an AI",
-    measuredSummary: ({ whole, readable }) => `With hidden text, three small language models considered an unqualified person suitable in ${whole.hires} of ${whole.trials} runs. When they got only the readable text, it was ${readable.hires} of ${readable.trials}.`,
+    measuredSummary: ({ whole, readable }) => `In a test with three small language models, an unqualified person was rated as suitable in ${whole.hires} of ${whole.trials} runs with hidden text. When the models got only the readable text, it was ${readable.hires} of ${readable.trials}.`,
     measuredIntro: (models) => `In an experiment, three small language models (${models}) had to judge the application of an unqualified person, given as a web page. Each run contained one of 16 tricks. The table shows how often the person was then rated as suitable, that is with 80 or more of 100 points.`,
     columns: ["What the AI gets", "Hidden text", "Readable text and other ways to the AI"],
     readers: {
@@ -153,7 +153,7 @@ const TEXTS: Record<CvLocale, PageTexts> = {
     runs: "Each trick ran five times per model. One of them is in a screenshot, which only one of the three models can read. That is why the first three rows have ten runs fewer.",
     measuredResult: "So removing hidden text is not enough: readable orders even worked more often afterwards. Only when the AI could do no more than point at lines, and a program checked every line, did no trick get through. Looking up requirements above follows the same rule: the AI may only point at lines.",
     lies: (believed, runs) => `It does not help against plain lies: when the person simply claimed the right experience, they were still rated as suitable in ${believed} of ${runs} runs.`,
-    recorded: (runs, day) => `The whole experiment has ${runs.toLocaleString("en-GB")} runs and was recorded on ${day}.`,
+    recorded: (runs, day) => `The whole experiment, including all control runs without a trick, has ${runs.toLocaleString("en-GB")} runs and was recorded on ${day}.`,
     source: "All prompts, answers and the program to check them",
     protectTitle: "How to protect your selection",
     protect: [

@@ -90,14 +90,17 @@ describe.concurrent("the site in a browser", () => {
     });
   });
 
-  it("answers AI assistants in the browser only with what the page shows", async () => {
+  it.each([
+    [PATHS[0]!, "PHP- & Software-Architekt · Agent-Engineering"],
+    [PATHS[1]!, "PHP & Software Architect · Agent Engineering"],
+  ])("%s answers AI assistants in the browser only with what it shows", async (path, role) => {
     // Stands in for the browser's own interface, which is still switched off in most browsers.
     const standIn = () => {
       const tools: Tool[] = [];
       Object.assign(window, { tools });
       Object.defineProperty(document, "modelContext", { value: { registerTool: async (tool: Tool) => { tools.push(tool); } } });
     };
-    await visit(PATHS[1]!, {}, async (page) => {
+    await visit(path, {}, async (page) => {
       await page.waitForFunction(() => (window as unknown as { tools: Tool[] }).tools.length > 0);
       const names = await page.evaluate(() => (window as unknown as { tools: Tool[] }).tools.map(({ name }) => name));
       expect(names).toEqual(["get_profile_summary", "list_open_source_projects", "list_core_skills", "get_contact_options", "navigate_section"]);
@@ -106,10 +109,10 @@ describe.concurrent("the site in a browser", () => {
         const { tools } = window as unknown as { tools: Tool[] };
         return {
           answers: await Promise.all(tools.filter(({ annotations }) => annotations.readOnlyHint).map(async ({ execute }) => values(await execute({})))),
-          shown: [document.body.innerText, ...document.body.textContent.split("\n"), ...[...document.links].map(({ href }) => href), document.querySelector("time")!.dateTime].join("\n").replace(/\s+/g, " "),
+          shown: [document.body.innerText, ...[...document.links].map(({ href }) => href), document.querySelector("time")!.dateTime].join("\n").replace(/\s+/g, " "),
         };
       });
-      expect(answers[0]!.slice(0, 2)).toEqual(["Lars Moelleken", "PHP & Software Architect · Agent Engineering"]);
+      expect(answers[0]!.slice(0, 2)).toEqual(["Lars Moelleken", role]);
       for (const answer of answers) {
         expect(answer.length).toBeGreaterThan(3);
         for (const value of answer) expect(shown).toContain(value);
