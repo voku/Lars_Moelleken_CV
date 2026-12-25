@@ -88,9 +88,10 @@ Push to `main` and the included GitHub Actions workflow (`.github/workflows/depl
   without JavaScript. Nothing is written only for machines, and a test compares the structured data with the visible page.
 - `src/cv2026.ts` holds the facts of the CV, `src/seo/pages.ts` the addresses, titles, descriptions and structured data. The build
   also writes `sitemap.xml`.
-- Every figure on the CV links to its source, and case studies also name what was not measured. Work without a public source is told
-  without figures. The installations come from Packagist: update them in `src/cv2026.ts` together with their day, `packagist.asOf`.
-- Printing the CV (or saving it as a PDF) gives a document of about five pages with the same text. A test compares the two.
+- Every figure on the CV links to its source, and case studies also name what was not measured. Work for employers has no public
+  source, so it is told without figures, and the current work also without details of internal systems. The installations come from
+  Packagist: update them in `src/cv2026.ts` together with their day, `packagist.asOf`.
+- Printing the CV (or saving it as a PDF) gives a document of four to five pages with the same text. A test compares the two.
 - After changing the CV, set `updated` in `src/cv2026.ts`; after changing the CV-Check page, set `CHECK_UPDATED` in
   `src/seo/pages.ts`. The page, the structured data and the sitemap take the date from there.
 - After a deployment, `tools/indexnow.ts` reports the pages with a new date to Bing and other search engines through

@@ -210,6 +210,7 @@
     box-shadow: none;
   }
 
+  .landing-shell dl.mt-3 > *,
   .landing-shell dl.mt-5 > * {
     margin-block: 0 0.4rem;
   }
@@ -220,7 +221,7 @@
   }
 
   #contact {
-    margin-top: 2rem;
+    margin-top: 0;
     padding: 0;
     text-align: left;
     color: #1a1a1a;
@@ -229,6 +230,7 @@
   #contact ul {
     max-width: none;
     justify-content: flex-start;
+    column-gap: 1rem;
     color: inherit;
   }
 
@@ -242,13 +244,15 @@
     break-after: avoid;
   }
 
-  h3 + p {
-    break-before: avoid;
+  /* The line below a heading, for example the company, stays with the text that follows. */
+  h3 + p:not(:last-child) {
     break-after: avoid;
   }
 
   li,
-  dl > div {
+  dl > div,
+  .grid > article,
+  #contact {
     break-inside: avoid;
   }
 }

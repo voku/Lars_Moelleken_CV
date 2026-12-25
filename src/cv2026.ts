@@ -40,7 +40,6 @@ export interface CvCaseStudy {
   /** Only finished work. Plans, open questions and missing measurements belong in `limits`. */
   readonly outcome: LocalizedCvText;
   readonly limits: LocalizedCvText;
-  /** Empty for internal systems. The page then says that nobody outside can check the statements. */
   readonly sources: readonly CvSource[];
 }
 
@@ -127,59 +126,28 @@ export const CV_2026 = {
   },
   /** Installations of all packages below "voku" on Packagist. Packagist counts every download, also those of build servers. */
   packagist: { asOf: "2026-12-25", packages: 64, installs: 671_007_131, url: PACKAGIST },
-  caseStudies: [
+  /** Work for the employer: responsibilities only, no details of internal systems and no figures. */
+  enterpriseWork: [
     {
       id: "case-modernization",
-      title: { de: "Ein gewachsenes Unternehmensportal modernisieren, ohne es neu zu bauen", en: "Modernizing a long-lived enterprise portal without a rewrite" },
-      context: { de: "REMONDIS IT Services · laufend", en: "REMONDIS IT Services · ongoing" },
-      problem: {
-        de: "Ein zentrales Portal für Berechtigungen und IT-Abläufe bildet geschäftskritische Prozesse ab. Sein Verhalten ist über viele Jahre gewachsen.",
-        en: "A central portal for access rights and IT workflows runs business-critical processes. Its behavior has evolved over many years.",
+      title: { de: "Modernisierung von Enterprise-Anwendungen", en: "Modernization of Enterprise Applications" },
+      company: "REMONDIS IT Services",
+      text: {
+        de: "Schrittweise Modernisierung geschäftskritischer PHP-Anwendungen mit Schwerpunkt auf Wartbarkeit, Softwarearchitektur, statischer Analyse, automatisierten Tests und nachhaltigen technischen Verbesserungen, ohne bestehende Geschäftsprozesse zu beeinträchtigen.",
+        en: "Incremental modernization of business-critical PHP applications, focusing on maintainability, software architecture, static analysis, automated testing, and sustainable technical improvements without disrupting existing business processes.",
       },
-      decision: {
-        de: "Kein vollständiger Neubau. Einzelne Bereiche werden nacheinander modernisiert, und die Prüfung richtet sich nach der Art des möglichen Fehlers.",
-        en: "No full rewrite. One area after the other is modernized, and the kind of possible failure decides how a change is verified.",
-      },
-      implementation: {
-        de: "Typisierte Schnittstellen und unveränderliche Datenobjekte in PHP 8, PHPStan auf maximalem Level mit eigenen Projektregeln, Codeception-Tests sowie CI/CD mit nachvollziehbaren Releases und Rollbacks.",
-        en: "Typed APIs and immutable data objects in PHP 8, PHPStan at maximum level with custom project rules, Codeception tests, and CI/CD with traceable releases and rollbacks.",
-      },
-      outcome: {
-        de: "Unsichere Vergleiche auf Datenbankfeldern und E-Mail-Adressen als lose Zeichenketten meldet jetzt eine Regel, auch in Code von Coding-Agenten.",
-        en: "A rule now reports unsafe comparisons on database fields and email addresses kept as plain strings, also in code written by coding agents.",
-      },
-      limits: {
-        de: "Der Nutzen für den Betrieb ist nicht in Zahlen gemessen.",
-        en: "The operational benefit has not been measured in numbers.",
-      },
-      sources: [],
     },
     {
       id: "case-access",
-      title: { de: "Zugriffsrechte im Unternehmen sicher verändern", en: "Changing enterprise access rights safely" },
-      context: { de: "REMONDIS IT Services · laufend", en: "REMONDIS IT Services · ongoing" },
-      problem: {
-        de: "Berechtigungen entstehen direkt und indirekt. Wer eine Rolle ändert, sieht nicht sofort, wen das betrifft.",
-        en: "Access rights come about directly and indirectly. Whoever changes a role does not see at once whom it affects.",
+      title: { de: "Identity & Access Management", en: "Identity & Access Management" },
+      company: "REMONDIS IT Services",
+      text: {
+        de: "Entwurf und Entwicklung von Lösungen für das Identitäts- und Zugriffsmanagement in Unternehmen mit Schwerpunkt auf transparenten Berechtigungen, der Analyse wirksamer Zugriffsrechte, Prozessautomatisierung und der sicheren Anbindung an Verzeichnis- und Cloud-Dienste.",
+        en: "Design and development of solutions for enterprise identity and access management, focusing on permission transparency, effective access analysis, process automation, and secure integration with enterprise directory and cloud services.",
       },
-      decision: {
-        de: "Erst zeigen, dann ändern: Heikle Funktionen beginnen als Simulation oder nur mit Lesezugriff. Kein Recht wird unkontrolliert entzogen.",
-        en: "Show first, change later: sensitive functions start as a simulation or read-only. No right is removed without control.",
-      },
-      implementation: {
-        de: "Auswertung der wirksamen Berechtigungen, Rollen mit kontrollierten Auswirkungen und Anbindung an LDAP/Active Directory und Microsoft 365.",
-        en: "Analysis of effective permissions, roles with controlled effects, and integration with LDAP/Active Directory and Microsoft 365.",
-      },
-      outcome: {
-        de: "Die Auswertung ist umgesetzt: Sie zeigt wirksame Berechtigungen und kann selbst nichts verändern.",
-        en: "The analysis is in place: it shows effective permissions and cannot change anything itself.",
-      },
-      limits: {
-        de: "Automatischer Entzug von Rechten wird zuerst simuliert und ist kein abgeschlossenes Ergebnis. Zeitersparnis und Nutzung sind nicht gemessen.",
-        en: "Automatic removal of rights is simulated first and is not a finished result. Time saved and usage have not been measured.",
-      },
-      sources: [],
     },
+  ],
+  caseStudies: [
     {
       id: "case-libraries",
       title: { de: "PHP-Bibliotheken pflegen, auf die sich andere verlassen", en: "Maintaining PHP libraries that others build on" },
@@ -248,27 +216,18 @@ export const CV_2026 = {
         de: "Senior PHP Developer / Software Architect",
         en: "Senior PHP Developer / Software Architect",
       },
-      context: { de: "IT-Portal", en: "IT Portal" },
       bullets: [
         {
-          de: "Technische Weiterentwicklung und Architektur eines zentralen IAM- und Berechtigungsportals für Benutzerrechte, Active Directory, Microsoft 365, Standorte, Inventar und weitere Infrastrukturprozesse.",
-          en: "Technical development and architecture of a central IAM and authorization portal covering user permissions, Active Directory, Microsoft 365, locations, inventory, and additional infrastructure processes.",
+          de: "Schrittweise Modernisierung geschäftskritischer PHP-Anwendungen, ohne bestehende Geschäftsprozesse zu beeinträchtigen.",
+          en: "Incremental modernization of business-critical PHP applications without disrupting existing business processes.",
         },
         {
-          de: "Schrittweise Modernisierung einer gewachsenen PHP-8.x-Codebase: typisierte APIs, klare Verantwortlichkeiten, unveränderliche Datenobjekte, PHPStan auf maximalem Level mit eigenen Projektregeln, Codeception und CI/CD.",
-          en: "Incremental modernization of a mature PHP 8.x codebase: typed APIs, explicit responsibilities, immutable data objects, PHPStan at maximum level with custom project rules, Codeception, and CI/CD.",
+          de: "Entwurf und Entwicklung von Lösungen für das Identitäts- und Zugriffsmanagement in Unternehmen.",
+          en: "Design and development of solutions for enterprise identity and access management.",
         },
         {
-          de: "Integration und Automatisierung von LDAP/Active Directory, Microsoft 365/Exchange, ScriptRunner/PowerShell sowie AS/400-Systemen.",
-          en: "Integration and automation of LDAP/Active Directory, Microsoft 365/Exchange, ScriptRunner/PowerShell, and AS/400 systems.",
-        },
-        {
-          de: "Verbesserung von Sicherheit und Zuverlässigkeit durch CSRF-Schutz, Prepared Statements, XSS-/SQLi-Erkennung, Upload-Prüfungen, zentrales Fehlerhandling und belastbare Smoke-Tests.",
-          en: "Improved security and reliability through CSRF protection, prepared statements, XSS/SQLi detection, upload validation, centralized error handling, and robust smoke tests.",
-        },
-        {
-          de: "Performance-Optimierung durch Slow-Query-Analyse, EXPLAIN-Auswertungen, gezielte Composite-Indizes und schnellere Export- und Hintergrundprozesse.",
-          en: "Performance optimization through slow-query analysis, EXPLAIN evaluation, targeted composite indexes, and faster export and background processes.",
+          de: "Schwerpunkte: Softwarearchitektur, Wartbarkeit, statische Analyse und automatisierte Tests.",
+          en: "Focus on software architecture, maintainability, static analysis, and automated testing.",
         },
       ],
     },

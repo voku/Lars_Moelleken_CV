@@ -14,7 +14,6 @@ interface CvTexts {
   readonly caseStudiesTitle: string;
   readonly caseStudyParts: Readonly<Record<"problem" | "decision" | "implementation" | "outcome" | "limits", string>>;
   readonly sources: string;
-  readonly internal: string;
   readonly experienceTitle: string;
   readonly openSourceTitle: string;
   readonly openSource: (day: string) => string;
@@ -65,7 +64,6 @@ export const CV_TEXTS: Record<CvLocale, CvTexts> = {
     caseStudiesTitle: "Fallstudien",
     caseStudyParts: { problem: "Problem", decision: "Entscheidung", implementation: "Umsetzung", outcome: "Ergebnis", limits: "Grenzen" },
     sources: "Nachweise",
-    internal: "Internes System: eigene Angaben, von außen nicht überprüfbar.",
     experienceTitle: "Berufserfahrung",
     openSourceTitle: "Ausgewählte Open-Source-Projekte",
     openSource: (day) => `Seit 2013 pflege ich Bibliotheken für PHP, vor allem für Unicode, Sicherheit und Typen. Installationen laut Packagist, Stand ${day}.`,
@@ -116,7 +114,6 @@ export const CV_TEXTS: Record<CvLocale, CvTexts> = {
     caseStudiesTitle: "Case Studies",
     caseStudyParts: { problem: "Problem", decision: "Decision", implementation: "Implementation", outcome: "Outcome", limits: "Limitations" },
     sources: "Evidence",
-    internal: "Internal system: my own account, which cannot be checked from outside.",
     experienceTitle: "Professional Experience",
     openSourceTitle: "Selected Open Source Projects",
     openSource: (day) => `Since 2013 I have maintained libraries for PHP, mainly for Unicode, security and types. Installations according to Packagist as of ${day}.`,

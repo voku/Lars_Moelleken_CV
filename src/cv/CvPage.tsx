@@ -56,11 +56,9 @@ function CaseStudy({ study, locale }: { readonly study: CvCaseStudy; readonly lo
         <div className="border-t border-gray-200 pt-4 text-sm sm:grid sm:grid-cols-[8.5rem_1fr] sm:gap-4">
           <dt className="font-semibold text-gray-900">{texts.sources}</dt>
           <dd className="text-gray-700">
-            {study.sources.length === 0 ? texts.internal : (
-              <ul className="flex flex-wrap gap-x-5 gap-y-2">
-                {study.sources.map(({ label, url }) => <li key={url}><a className={LINK} href={url}>{label[locale]}</a></li>)}
-              </ul>
-            )}
+            <ul className="flex flex-wrap gap-x-5 gap-y-2">
+              {study.sources.map(({ label, url }) => <li key={url}><a className={LINK} href={url}>{label[locale]}</a></li>)}
+            </ul>
           </dd>
         </div>
       </dl>
@@ -148,6 +146,15 @@ function CvPage({ locale }: { readonly locale: CvLocale }) {
 
           <Section id="case_studies" headingId="case-studies-heading" icon={ClipboardCheck} title={texts.caseStudiesTitle}>
             <div className="space-y-6">
+              <div className="grid gap-6 md:grid-cols-2">
+                {CV_2026.enterpriseWork.map(({ id, title, company, text }) => (
+                  <article key={id} id={id} className={CARD}>
+                    <h3 className="text-xl font-bold text-gray-900">{title[locale]}</h3>
+                    <p className="mt-1 font-medium text-blue-700">{company}</p>
+                    <p className="mt-3 leading-relaxed text-gray-700">{text[locale]}</p>
+                  </article>
+                ))}
+              </div>
               {caseStudies.map((study) => <CaseStudy key={study.id} study={study} locale={locale} />)}
             </div>
           </Section>

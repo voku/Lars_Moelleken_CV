@@ -159,10 +159,10 @@ describe("the CV", () => {
       expect(installs, name).toBeGreaterThan(1_000_000);
       expect(html).toContain(`href="https://packagist.org/packages/voku/${name.toLowerCase()}"`);
     }
-    // Internal work has no public source, so it is told without figures. The rest are names of products.
-    const internal = [...CV_2026.experience.flatMap(({ bullets }) => bullets), ...CV_2026.caseStudies.filter(({ sources }) => sources.length === 0).flatMap((study) => CASE_STUDY_PARTS.map((part) => study[part]))];
-    expect(internal.length).toBeGreaterThan(20);
-    for (const text of internal) expect(text[locale].replace(/PHP[- ]8(?:\.x)?|Microsoft 365|AS\/400/g, "")).not.toMatch(/\d|%/);
+    // Work for employers has no public source, so it is told without figures.
+    const internal = [...CV_2026.experience.flatMap(({ bullets }) => bullets), ...CV_2026.enterpriseWork.map(({ text }) => text)];
+    expect(internal.length).toBeGreaterThan(15);
+    for (const text of internal) expect(text[locale]).not.toMatch(/\d|%/);
   });
 
   it("counts the installations on one day, no later than the last change", () => {
@@ -172,15 +172,17 @@ describe("the CV", () => {
   });
 
   it.each(["de", "en"] as const)("tells every case study with its problem, decision, implementation, outcome and limitations, %s", (locale) => {
-    expect(CV_2026.caseStudies).toHaveLength(4);
+    expect(CV_2026.caseStudies).toHaveLength(2);
     expect(CASE_STUDY_PARTS).toEqual(["problem", "decision", "implementation", "outcome", "limits"]);
     const { text } = readable(HTML.cv[locale]);
     const parts = CV_TEXTS[locale].caseStudyParts;
     for (const study of CV_2026.caseStudies) {
       const story = CASE_STUDY_PARTS.map((part) => `${parts[part]} ${study[part][locale]}`).join(" ");
-      const evidence = study.sources.length === 0 ? CV_TEXTS[locale].internal : study.sources.map(({ label }) => label[locale]).join(" ");
+      expect(study.sources.length).toBeGreaterThan(0);
+      const evidence = study.sources.map(({ label }) => label[locale]).join(" ");
       expect(text).toContain(`${study.title[locale]} ${study.context[locale]} ${story} ${CV_TEXTS[locale].sources} ${evidence}`);
     }
+    for (const { title, company, text: description } of CV_2026.enterpriseWork) expect(text).toContain(`${title[locale]} ${company} ${description[locale]}`);
   });
 
   it("carries no hidden text and no invented facts", () => {
