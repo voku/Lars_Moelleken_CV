@@ -213,7 +213,7 @@ function CvPage({ locale }: { readonly locale: CvLocale }) {
                 <p className="mt-2 text-sm leading-relaxed text-gray-700">{texts.experiments}</p>
               </li>
               <li id="cv-check" className={CARD}>
-                <h3 className="font-semibold"><a className={LINK} href={new URL(PAGES.check[locale].url).pathname}>{texts.checkTitle}</a></h3>
+                <h3 id="cv-check-heading" className="font-semibold"><a className={LINK} href={new URL(PAGES.check[locale].url).pathname}>{texts.checkTitle}</a></h3>
                 <p className="mt-2 text-sm leading-relaxed text-gray-700">{texts.check}</p>
               </li>
               {texts.talks.map(({ title, event }) => (

@@ -148,7 +148,8 @@ describe("the CV", () => {
     const html = HTML.cv[locale];
     const numbers = /<dl[^>]*>([\s\S]*?)<\/dl>/.exec(html.slice(html.indexOf('id="impact"')))![1]!.split("</dt>").slice(1);
     expect(numbers).toHaveLength(4);
-    for (const card of numbers) expect(card).toMatch(/href="https:\/\//);
+    const evidence = ["packagist.org/packages/voku/", "github.com/laravel/framework/blob/v7.0.0/composer.json", "github.com/voku/portable-utf8/blob/", "github.com/voku/agent-loop/pull/2062"];
+    numbers.forEach((card, index) => expect(card).toContain(`href="https://${evidence[index]}`));
     for (const { name, installs } of CV_2026.libraries) {
       expect(installs, name).toBeGreaterThan(1_000_000);
       expect(html).toContain(`href="https://packagist.org/packages/voku/${name.toLowerCase()}"`);
@@ -167,6 +168,7 @@ describe("the CV", () => {
 
   it.each(["de", "en"] as const)("tells every case study with its problem, decision, implementation, outcome and limitations, %s", (locale) => {
     expect(CV_2026.caseStudies).toHaveLength(4);
+    expect(CASE_STUDY_PARTS).toEqual(["problem", "decision", "implementation", "outcome", "limits"]);
     const { text } = readable(HTML.cv[locale]);
     const parts = CV_TEXTS[locale].caseStudyParts;
     for (const study of CV_2026.caseStudies) {

@@ -137,6 +137,11 @@
     margin: 12mm 15mm;
   }
 
+  /* Browsers leave out backgrounds otherwise, and light text on a dark one would disappear. */
+  body {
+    print-color-adjust: exact;
+  }
+
   /* All sizes on the page follow this one. */
   html {
     font-size: 12.25px;

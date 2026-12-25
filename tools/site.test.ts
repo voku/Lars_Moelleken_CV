@@ -138,21 +138,39 @@ describe.concurrent("the site in a browser", () => {
     expect(result).toMatchObject({ kind: "html", hidden: [] });
   });
 
-  it.each([[PATHS[0]!, "de"], [PATHS[1]!, "en"]] as const)("%s prints as a PDF with the same text and nothing hidden", async (path, locale) => {
+  it.each(PATHS.slice(0, 2))("%s prints as a PDF with the same text and nothing hidden", async (path) => {
     const [data, shown] = await visit(path, {}, async (page) => [
       await page.pdf({ preferCSSPageSize: true }),
-      await page.locator("h1, h2, h3, h4, dt, dd, main p, main li:not(nav li)").evaluateAll((elements) => elements.filter((element) => !element.querySelector("h3, h4, p, li, dt")).map((element) => element.textContent)),
+      // Every piece of text on the page, except for the links that only lead to a section or to the other language.
+      await page.evaluate(() => {
+        const pieces: string[] = [];
+        const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        while (nodes.nextNode()) if (!nodes.currentNode.parentElement!.closest("nav, script, noscript")) pieces.push(nodes.currentNode.textContent!);
+        return pieces;
+      }),
     ] as const);
     const result = await inspectFile(host, data);
     if ("problem" in result) throw new Error(result.problem);
     expect(result).toMatchObject({ kind: "pdf", hidden: [], limits: [] });
-    // Lines end elsewhere on paper, and a word may be split at its hyphen.
+    // Lines end elsewhere on paper, so only the letters count. Each piece is taken out once, the longest first.
     const letters = (text: string) => text.replace(/\s+/g, "");
-    const printed = letters(result.visibleText);
-    expect(shown.length).toBeGreaterThan(100);
-    expect(shown.filter((text) => !printed.includes(letters(text)))).toEqual([]);
-    expect(printed).toContain(CV_2026.person.email);
-    expect(printed).toContain(letters(CV_2026.person.lead[locale]));
+    const pieces = shown.map(letters).filter(Boolean).sort((one, other) => other.length - one.length);
+    expect(pieces.length).toBeGreaterThan(200);
+    let printed = letters(result.visibleText);
+    const missing = pieces.filter((piece) => {
+      const start = printed.indexOf(piece);
+      if (start >= 0) printed = `${printed.slice(0, start)}\n${printed.slice(start + piece.length)}`;
+      return start < 0;
+    });
+    expect(missing).toEqual([]);
+    expect(printed.replace(/[\n•]/g, "")).toBe("");
+  });
+
+  it.each(PATHS.slice(2))("%s prints light text together with its dark background", async (path) => {
+    await visit(path, {}, async (page) => {
+      await page.emulateMedia({ media: "print" });
+      expect(await page.locator("pre").first().evaluate((element) => getComputedStyle(element).getPropertyValue("print-color-adjust"))).toBe("exact");
+    });
   });
 
   it("checks a file and finds the hidden texts of the example", async () => {
