@@ -2,7 +2,7 @@
 
 Two things live here:
 
-- the CV of Lars Moelleken, Senior PHP Developer & Software Architect: https://voku.github.io/Lars_Moelleken_CV/
+- the CV of Lars Moelleken, Senior Software Engineer & PHP Architect: https://voku.github.io/Lars_Moelleken_CV/
 - the **CV-Check**, a free tool that finds text in a CV that machines read and people do not see, such as white letters on white paper or
   orders to a recruiting AI: https://voku.github.io/Lars_Moelleken_CV/check/ ([English](https://voku.github.io/Lars_Moelleken_CV/en/check/))
 
@@ -88,6 +88,10 @@ Push to `main` and the included GitHub Actions workflow (`.github/workflows/depl
   without JavaScript. Nothing is written only for machines, and a test compares the structured data with the visible page.
 - `src/cv2026.ts` holds the facts of the CV, `src/seo/pages.ts` the addresses, titles, descriptions and structured data. The build
   also writes `sitemap.xml`.
+- Every figure on the CV links to its source, and case studies also name what was not measured. Work for employers has no public
+  source, so it is told without figures, and the current work also without details of internal systems. The installations come from
+  Packagist: update them in `src/cv2026.ts` together with their day, `packagist.asOf`.
+- Printing the CV (or saving it as a PDF) gives a document of four to five pages with the same text. A test compares the two.
 - After changing the CV, set `updated` in `src/cv2026.ts`; after changing the CV-Check page, set `CHECK_UPDATED` in
   `src/seo/pages.ts`. The page, the structured data and the sitemap take the date from there.
 - After a deployment, `tools/indexnow.ts` reports the pages with a new date to Bing and other search engines through

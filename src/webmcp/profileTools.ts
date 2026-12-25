@@ -10,8 +10,9 @@ interface ModelContext {
 }
 
 const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
-const textOf = (selector: string, root: ParentNode = document) => root.querySelector(selector)?.textContent?.replace(/\s+/g, " ").trim() ?? "";
-const linksIn = (root: ParentNode) => [...root.querySelectorAll("a")].map((link) => ({ label: link.textContent.trim(), url: link.href }));
+const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
+const textOf = (selector: string, root: ParentNode = document) => tidy(root.querySelector(selector)?.textContent ?? "");
+const linksIn = (root: ParentNode) => [...root.querySelectorAll("a")].map((link) => ({ label: tidy(link.textContent), url: link.href }));
 
 function goTo(id: unknown): object {
   const section = all("main section[id]").find((candidate) => candidate.id === id);

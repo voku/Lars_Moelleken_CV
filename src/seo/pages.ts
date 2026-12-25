@@ -14,18 +14,18 @@ export const PAGES = {
     de: {
       url: BASE,
       updated: CV_2026.updated,
-      title: "Lars Moelleken | PHP- & Software-Architekt, Agent-Engineering",
+      title: "Lars Moelleken | Senior Software Engineer & PHP Architect",
       description:
-        "Senior PHP Developer und Software-Architekt mit rund 20 Jahren Erfahrung: typsichere PHP-8-Architekturen, Legacy-Modernisierung, PHPStan max, Agent-Engineering.",
-      image: { file: "og-image.png", alt: "Lars Moelleken, Senior PHP Developer & Software Architect" },
+        "Komplexe Softwaresysteme sicher veränderbar machen: Legacy-Modernisierung, Berechtigungssysteme, PHP-Bibliotheken in jeder Laravel-Installation, Agent-Engineering.",
+      image: { file: "og-image.png", alt: `${CV_2026.person.name}, ${CV_2026.person.headline}` },
     },
     en: {
       url: `${BASE}en/`,
       updated: CV_2026.updated,
-      title: "Lars Moelleken | PHP & Software Architect, Agent Engineering",
+      title: "Lars Moelleken | Senior Software Engineer & PHP Architect",
       description:
-        "Senior PHP developer and software architect with around 20 years of experience: type-safe PHP 8 architectures, legacy modernization, PHPStan max, agent engineering.",
-      image: { file: "og-image.png", alt: "Lars Moelleken, Senior PHP Developer & Software Architect" },
+        "Making complex software systems safe to change: legacy modernization, enterprise access management, PHP libraries that Laravel relies on, agent engineering.",
+      image: { file: "og-image.png", alt: `${CV_2026.person.name}, ${CV_2026.person.headline}` },
     },
   },
   check: {

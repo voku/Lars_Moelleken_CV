@@ -1,224 +1,145 @@
 import type { CvLocale } from "../cv2026";
 
-interface Link {
-  readonly text: string;
-  readonly url: string;
-}
-
 interface CvTexts {
   readonly sections: string;
-  readonly headline: string;
   readonly navigation: readonly { readonly target: string; readonly label: string }[];
   readonly impactTitle: string;
-  readonly impact: readonly { readonly label: string; readonly value: string; readonly detail: string }[];
+  readonly impact: {
+    readonly installs: (packages: number, day: string) => { readonly label: string; readonly detail: string };
+    readonly laravel: { readonly value: string; readonly label: string; readonly detail: string };
+    readonly versions: { readonly value: string; readonly label: string; readonly detail: string };
+    readonly agents: { readonly value: string; readonly label: string; readonly detail: string };
+  };
   readonly aboutTitle: string;
+  readonly caseStudiesTitle: string;
+  readonly caseStudyParts: Readonly<Record<"problem" | "decision" | "implementation" | "outcome" | "limits", string>>;
+  readonly sources: string;
   readonly experienceTitle: string;
-  readonly educationTitle: string;
-  readonly personalTitle: string;
-  readonly born: string;
-  readonly drivingLicense: string;
-  readonly openSource: string;
-  readonly openSourceNumbers: readonly { readonly value: string; readonly label: string; readonly source: Link }[];
+  readonly openSourceTitle: string;
+  readonly openSource: (day: string) => string;
+  readonly installs: string;
   readonly since: string;
   readonly source: string;
   readonly projectsTitle: string;
-  readonly checkTitle: string;
-  readonly check: string;
-  readonly checkPrivacy: string;
-  readonly checkAction: string;
   readonly skillsTitle: string;
   readonly publicationsTitle: string;
-  readonly publications: readonly { readonly title: string; readonly event: string; readonly year: string }[];
-  readonly organizationsTitle: string;
-  readonly organization: { readonly name: string; readonly description: string };
-  readonly problemsTitle: string;
-  readonly problemsIntro: string;
-  readonly problems: readonly string[];
-  readonly recruiterTitle: string;
-  readonly positioningLabel: string;
-  readonly positioning: string;
-  readonly assignmentLabel: string;
-  readonly assignments: readonly string[];
-  readonly role: string;
-  readonly employer: string;
+  readonly experimentsTitle: string;
+  readonly experiments: string;
+  readonly checkTitle: string;
+  readonly check: string;
+  readonly talks: readonly { readonly title: string; readonly event: string }[];
+  readonly educationTitle: string;
+  readonly qualificationsTitle: string;
+  readonly personalTitle: string;
   readonly location: string;
+  readonly remote: string;
   readonly suitableRoles: string;
-  readonly faqTitle: string;
-  readonly faq: readonly { readonly question: string; readonly answer: string }[];
-  readonly contactQuestion: string;
-  readonly contact: readonly [beforeMail: string, afterMail: string];
+  readonly userGroup: string;
+  readonly born: string;
+  readonly drivingLicense: string;
   readonly footerTitle: string;
   readonly updated: string;
 }
-
-const PACKAGIST: Link = { text: "Packagist", url: "https://packagist.org/packages/voku/" };
-const GITHUB: Link = { text: "GitHub", url: "https://github.com/voku" };
 
 /** The words around the facts. The facts themselves are in `cv2026.ts`. */
 export const CV_TEXTS: Record<CvLocale, CvTexts> = {
   de: {
     sections: "Abschnitte des Lebenslaufs",
-    headline: "PHP- & Software-Architekt · Agent-Engineering",
     navigation: [
-      { target: "impact-heading", label: "Engineering Impact" },
-      { target: "experience-heading", label: "Erfahrung" },
-      { target: "open_source", label: "Open Source" },
-      { target: "cv-check", label: "CV-Check" },
-      { target: "skills-heading", label: "Skills" },
-      { target: "faq-heading", label: "FAQ & Kontakt" },
+      { target: "impact-heading", label: "Ergebnisse" },
+      { target: "case-studies-heading", label: "Fallstudien" },
+      { target: "experience-heading", label: "Berufserfahrung" },
+      { target: "oss-heading", label: "Open Source" },
+      { target: "skills-heading", label: "Kenntnisse" },
+      { target: "contact", label: "Kontakt" },
     ],
-    impactTitle: "Engineering Impact",
-    impact: [
-      { label: "Erfahrung", value: "~20 Jahre", detail: "PHP-, Backend-, Datenbank- und Linux-Systeme" },
-      { label: "Qualität", value: "PHPStan max", detail: "PHPUnit, Codeception, CI/CD, präzise PHPDocs" },
-      { label: "Enterprise", value: "IAM + M365", detail: "LDAP/AD, Exchange, PowerShell und AS/400" },
-    ],
-    aboutTitle: "Wer ist Lars Moelleken?",
-    experienceTitle: "Erfahrung in der Praxis",
-    educationTitle: "Ausbildung",
-    personalTitle: "Sprachen & persönliche Angaben",
-    born: "Geboren",
-    drivingLicense: "Führerschein",
-    openSource: "Lars Moelleken pflegt seit über zehn Jahren Open-Source-Bibliotheken für PHP. Im Mittelpunkt stehen Unicode, Sicherheit, Typisierung, Abwärtskompatibilität und stabile APIs. Solche Bibliotheken sind sicherheitskritisch für jede automatisierte Ein- und Ausgabe von Text, auch an den Schnittstellen von Sprachmodellen.",
-    openSourceNumbers: [
-      { value: "Millionen", label: "Installationen der Bibliotheken", source: PACKAGIST },
-      { value: "130+", label: "eigene öffentliche Repositories", source: GITHUB },
-      { value: "6.000+", label: "Contributions pro Jahr", source: GITHUB },
-    ],
+    impactTitle: "Ausgewählte Ergebnisse",
+    impact: {
+      installs: (packages, day) => ({ label: "Installationen meiner PHP-Pakete", detail: `Summe aller ${packages} voku-Pakete auf Packagist, Stand ${day}. Zählt auch Build-Server mit, also keine Nutzer.` }),
+      laravel: { value: "Laravel 7+", label: "enthält portable-ascii", detail: "Das Framework setzt die Bibliothek seit Version 7 vom März 2020 voraus." },
+      versions: { value: "PHP 7.1 bis 8.6", label: "mit einer Codebase", detail: "portable-utf8 läuft bei jeder Änderung durch Tests auf elf PHP-Versionen." },
+      agents: { value: "−23 %", label: "Input-Tokens je gelöster Aufgabe", detail: "agent-loop, 12 von 12 Korrekturen richtig wie zuvor. Kleine Stichprobe, Grenzen in der Fallstudie." },
+    },
+    aboutTitle: "Wie ich arbeite",
+    caseStudiesTitle: "Fallstudien",
+    caseStudyParts: { problem: "Problem", decision: "Entscheidung", implementation: "Umsetzung", outcome: "Ergebnis", limits: "Grenzen" },
+    sources: "Nachweise",
+    experienceTitle: "Berufserfahrung",
+    openSourceTitle: "Ausgewählte Open-Source-Projekte",
+    openSource: (day) => `Seit 2013 pflege ich Bibliotheken für PHP, vor allem für Unicode, Sicherheit und Typen. Installationen laut Packagist, Stand ${day}.`,
+    installs: "Installationen",
     since: "seit",
     source: "Quelle",
     projectsTitle: "Werkzeuge für Coding-Agenten und Codequalität",
-    checkTitle: "CV-Check: versteckten Text finden",
-    check: "Manche Lebensläufe enthalten Text, den nur Maschinen lesen, zum Beispiel weiße Schrift mit Befehlen an eine Recruiting-KI. Ich habe an drei Sprachmodellen gemessen, wie gut das wirkt, und daraus ein Werkzeug gebaut: Es zeigt versteckten Text in PDF- und HTML-Dateien und schlägt nach, welche Zeilen eine Anforderung erwähnen.",
-    checkPrivacy: "Läuft im Browser. Die Datei verlässt den Rechner nicht.",
-    checkAction: "Lebenslauf prüfen",
     skillsTitle: "Fachliche Schwerpunkte",
-    publicationsTitle: "Veröffentlichungen",
-    publications: [
-      { title: "Guideline für Open Source Projekte", event: "Webworker NRW 2015", year: "2015" },
-      { title: "Open Source Workflow für Webdeveloper", event: "OpenRheinRuhr 2014", year: "2014" },
+    publicationsTitle: "Forschung & Vorträge",
+    experimentsTitle: "Experimente mit Coding-Agenten",
+    experiments: "Versuchspläne, Rohdaten und Auswertungen zu agent-loop, auch dort, wo sich kein Nutzen zeigte.",
+    checkTitle: "CV-Check",
+    check: "Eigenes Projekt, getrennt von diesem Lebenslauf: ein Werkzeug, das versteckten Text in PDF- und HTML-Dateien zeigt, mit der Messreihe dazu.",
+    talks: [
+      { title: "Guideline für Open Source Projekte", event: "Vortrag, Webworker NRW 2015" },
+      { title: "Open Source Workflow für Webdeveloper", event: "Vortrag, OpenRheinRuhr 2014" },
     ],
-    organizationsTitle: "Organisationen",
-    organization: { name: "PHP-UG Düsseldorf", description: "PHP Usergroup Düsseldorf" },
-    problemsTitle: "Typische Probleme, die ich löse",
-    problemsIntro: "Wenn ein Unternehmen eines dieser Probleme hat, kann Lars Moelleken helfen:",
-    problems: [
-      "Gewachsene PHP-Codebasen, die schwer wartbar geworden sind",
-      "Langsame Datenbankabfragen",
-      "Fehlende statische Analyse",
-      "Technische Schulden",
-      "Unsichere Web-Anwendungen",
-      "Unklare Architektur in großen Systemen",
-    ],
-    recruiterTitle: "Profil für Recruiter",
-    positioningLabel: "Primäre Positionierung",
-    positioning: "Modernisierung und Stabilisierung geschäftskritischer PHP-Systeme mit klaren Typverträgen, belastbarer Verifikation und sicheren Enterprise-Integrationen.",
-    assignmentLabel: "Typischer Einsatz",
-    assignments: [
-      "Gewachsene PHP-Codebases schrittweise entkoppeln",
-      "PHPStan, Tests, CI/CD und Release-Sicherheit ausbauen",
-      "LDAP/AD, M365/Exchange, PowerShell und AS/400 integrieren",
-    ],
-    role: "Rolle",
-    employer: "Arbeitgeber",
+    educationTitle: "Ausbildung & Persönliches",
+    qualificationsTitle: "Ausbildung",
+    personalTitle: "Persönliche Angaben",
     location: "Standort",
+    remote: "auch remote",
     suitableRoles: "Passende Rollen",
-    faqTitle: "Häufige Fragen",
-    faq: [
-      {
-        question: "Welche Systeme hat Lars Moelleken modernisiert?",
-        answer: "Unter anderem ein zentrales IAM- und Berechtigungsportal bei REMONDIS IT Services (seit 2023), eine rund 20 Jahre alte Codebase bei IONOS (2023) sowie das E-Commerce- und CRM-System von MEERX.de mit etwa 10.000 PHP-Klassen und mehreren Millionen Artikeldatensätzen (2017 bis 2023).",
-      },
-      {
-        question: "Für welche PHP-Projekte ist Lars Moelleken geeignet?",
-        answer: "Großskalige Legacy-Modernisierung, typsichere Backend-Architektur, projektspezifische statische Analyse, Constraint-basierte Coding-Agent-Workflows, Performance-Optimierung und CI/CD-Aufbau für Entwicklungsteams in Deutschland.",
-      },
-    ],
-    contactQuestion: "Wie kontaktiere ich Lars Moelleken für ein Projekt?",
-    contact: ["Per E-Mail an", "oder über eines der Profile am Ende der Seite."],
+    userGroup: "Usergroup",
+    born: "Geboren",
+    drivingLicense: "Führerschein",
     footerTitle: "Kontakt & Profile",
     updated: "Stand:",
   },
   en: {
     sections: "CV sections",
-    headline: "PHP & Software Architect · Agent Engineering",
     navigation: [
-      { target: "impact-heading", label: "Engineering Impact" },
+      { target: "impact-heading", label: "Impact" },
+      { target: "case-studies-heading", label: "Case Studies" },
       { target: "experience-heading", label: "Experience" },
-      { target: "open_source", label: "Open Source" },
-      { target: "cv-check", label: "CV Check" },
-      { target: "skills-heading", label: "Skills" },
-      { target: "faq-heading", label: "FAQ & Contact" },
+      { target: "oss-heading", label: "Open Source" },
+      { target: "skills-heading", label: "Expertise" },
+      { target: "contact", label: "Contact" },
     ],
-    impactTitle: "Engineering Impact",
-    impact: [
-      { label: "Experience", value: "~20 years", detail: "PHP, backend, database, and Linux systems" },
-      { label: "Quality", value: "PHPStan max", detail: "PHPUnit, Codeception, CI/CD, precise PHPDocs" },
-      { label: "Enterprise", value: "IAM + M365", detail: "LDAP/AD, Exchange, PowerShell, and AS/400" },
-    ],
-    aboutTitle: "Who is Lars Moelleken?",
-    experienceTitle: "Experience in Practice",
-    educationTitle: "Education",
-    personalTitle: "Languages & Personal Details",
-    born: "Born",
-    drivingLicense: "Driving licence",
-    openSource: "Lars Moelleken has maintained open-source libraries for PHP for more than ten years. They focus on Unicode, security, type safety, backward compatibility and stable APIs. Such libraries are security-critical for any automated input and output of text, including the interfaces of language models.",
-    openSourceNumbers: [
-      { value: "Millions", label: "of installations of the libraries", source: PACKAGIST },
-      { value: "130+", label: "public repositories, not counting forks", source: GITHUB },
-      { value: "6,000+", label: "contributions per year", source: GITHUB },
-    ],
+    impactTitle: "Selected Engineering Impact",
+    impact: {
+      installs: (packages, day) => ({ label: "installations of my PHP packages", detail: `Sum of all ${packages} voku packages on Packagist as of ${day}. Includes build servers, so it is not a number of users.` }),
+      laravel: { value: "Laravel 7+", label: "includes portable-ascii", detail: "The framework has required the library since version 7 of March 2020." },
+      versions: { value: "PHP 7.1 to 8.6", label: "from one codebase", detail: "Every change to portable-utf8 is tested on eleven PHP versions." },
+      agents: { value: "−23%", label: "input tokens per finished task", detail: "agent-loop, with 12 of 12 fixes correct as before. A small sample, limits in the case study." },
+    },
+    aboutTitle: "How I Work",
+    caseStudiesTitle: "Case Studies",
+    caseStudyParts: { problem: "Problem", decision: "Decision", implementation: "Implementation", outcome: "Outcome", limits: "Limitations" },
+    sources: "Evidence",
+    experienceTitle: "Professional Experience",
+    openSourceTitle: "Selected Open Source Projects",
+    openSource: (day) => `Since 2013 I have maintained libraries for PHP, mainly for Unicode, security and types. Installations according to Packagist as of ${day}.`,
+    installs: "installations",
     since: "since",
     source: "Source",
     projectsTitle: "Tools for Coding Agents and Code Quality",
-    checkTitle: "CV Check: find hidden text",
-    check: "Some CVs contain text that only machines read, for example white letters with orders to a recruiting AI. I measured on three language models how well that works, and built a tool from it: it shows hidden text in PDF and HTML files and looks up which lines mention a requirement.",
-    checkPrivacy: "Runs in the browser. The file never leaves the computer.",
-    checkAction: "Check a CV",
-    skillsTitle: "Technical Focus Areas",
-    publicationsTitle: "Publications",
-    publications: [
-      { title: "Guideline for Open Source Projects", event: "Webworker NRW 2015", year: "2015" },
-      { title: "Open Source Workflow for Web Developers", event: "OpenRheinRuhr 2014", year: "2014" },
+    skillsTitle: "Technical Expertise",
+    publicationsTitle: "Research & Talks",
+    experimentsTitle: "Experiments with coding agents",
+    experiments: "Test plans, raw data and results for agent-loop, including those that showed no benefit.",
+    checkTitle: "CV Check",
+    check: "A project of its own, separate from this CV: a tool that shows hidden text in PDF and HTML files, with the measurements behind it.",
+    talks: [
+      { title: "Guideline for Open Source Projects", event: "Talk, Webworker NRW 2015" },
+      { title: "Open Source Workflow for Web Developers", event: "Talk, OpenRheinRuhr 2014" },
     ],
-    organizationsTitle: "Organizations",
-    organization: { name: "PHP-UG Düsseldorf", description: "PHP Usergroup Düsseldorf" },
-    problemsTitle: "Typical Problems I Solve",
-    problemsIntro: "If a company has any of these problems, Lars Moelleken can help:",
-    problems: [
-      "Legacy PHP codebases that have become hard to maintain",
-      "Slow database queries",
-      "Missing static analysis",
-      "Technical debt",
-      "Insecure web applications",
-      "Unclear architecture in large systems",
-    ],
-    recruiterTitle: "Profile for Recruiters",
-    positioningLabel: "Primary Positioning",
-    positioning: "Modernizing and stabilizing business-critical PHP systems with explicit type contracts, robust verification, and secure enterprise integrations.",
-    assignmentLabel: "Typical Assignment",
-    assignments: [
-      "Incrementally decouple mature PHP codebases",
-      "Strengthen PHPStan, tests, CI/CD, and release safety",
-      "Integrate LDAP/AD, M365/Exchange, PowerShell, and AS/400",
-    ],
-    role: "Role",
-    employer: "Employer",
+    educationTitle: "Education & Personal Details",
+    qualificationsTitle: "Education",
+    personalTitle: "Personal Details",
     location: "Location",
-    suitableRoles: "Suitable Roles",
-    faqTitle: "Frequently Asked Questions",
-    faq: [
-      {
-        question: "Which systems has Lars Moelleken modernized?",
-        answer: "Examples include a central IAM and authorization portal at REMONDIS IT Services (since 2023), an approximately 20-year-old codebase at IONOS (2023), and the e-commerce and CRM system of MEERX.de with around 10,000 PHP classes and several million product records (2017 to 2023).",
-      },
-      {
-        question: "What kind of PHP projects is Lars Moelleken suited for?",
-        answer: "Large-scale legacy modernization, type-safe backend architecture, project-specific static analysis, constraint-based coding-agent workflows, performance optimization, and CI/CD setup for development teams in Germany.",
-      },
-    ],
-    contactQuestion: "How can I contact Lars Moelleken for a project?",
-    contact: ["By email to", "or through one of the profiles at the end of the page."],
+    remote: "remote possible",
+    suitableRoles: "Suitable roles",
+    userGroup: "User group",
+    born: "Born",
+    drivingLicense: "Driving licence",
     footerTitle: "Contact & Profiles",
     updated: "As of",
   },

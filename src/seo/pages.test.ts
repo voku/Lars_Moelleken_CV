@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { renderCheckPage } from "../check/CheckPage";
 import { readMeasured } from "../check/measured";
-import { renderCvPage } from "../cv/CvPage";
+import { CASE_STUDY_PARTS, renderCvPage } from "../cv/CvPage";
+import { CV_TEXTS } from "../cv/texts";
 import { CV_2026 } from "../cv2026";
 import { checkPageJsonLd, fillPage, formatDate, PAGES, profilePageJsonLd, renderHead, renderSitemap, type PageKind } from "./pages";
 
@@ -130,15 +131,58 @@ describe("the CV", () => {
     const { de, en } = { de: readable(HTML.cv.de).text, en: readable(HTML.cv.en).text };
     expect(de).not.toMatch(/20\+|über 20 Jahre/);
     expect(en).not.toMatch(/20\+|over 20 years/i);
+    // Figures without a source, and a leading position that no entry of the experience names.
+    expect(`${de} ${en}`).not.toMatch(/(?:~|rund |around )20 |10[.,]000|Millionen Artikel|million product|Team ?Lead|6[.,]000\+/i);
     for (const [locale, text] of [["de", de], ["en", en]] as const) expect(text.split(CV_2026.person.summary[locale])).toHaveLength(2);
   });
 
   it("stays readable for programs that remove the tags and ignore the design", () => {
     const text = HTML.cv.en.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
     expect(text).toContain("lars@moelleken.org GitHub LinkedIn");
-    expect(text).toContain("portable-ascii since 2019");
-    expect(text).toContain("Engineering Impact Experience Open Source");
-    expect(text).toMatch(/Millions of installations of the libraries .*130\+ public repositories/);
+    expect(text).toContain("Lars Moelleken Senior Software Engineer & PHP Architect".replace("&", "&amp;"));
+    expect(text).toMatch(/portable-ascii Converts text to ASCII.*564M installations, since 2019/);
+    expect(text).toContain("Impact Case Studies Experience Open Source");
+  });
+
+  it.each(["de", "en"] as const)("names a source for every figure, %s", (locale) => {
+    const html = HTML.cv[locale];
+    const numbers = /<dl[^>]*>([\s\S]*?)<\/dl>/.exec(html.slice(html.indexOf('id="impact"')))![1]!.split("</dt>").slice(1);
+    expect(numbers).toHaveLength(4);
+    const evidence = [
+      "https://packagist.org/packages/voku/",
+      "https://github.com/laravel/framework/blob/v7.0.0/composer.json#L45",
+      "https://github.com/voku/portable-utf8/blob/aad85b77ccb769a76d11af9353aa1f30ed1dc3a4/.github/workflows/ci.yml#L21-L34",
+      "https://github.com/voku/agent-loop/pull/2062",
+    ];
+    numbers.forEach((card, index) => expect(card).toContain(`href="${evidence[index]}"`));
+    for (const { name, installs } of CV_2026.libraries) {
+      expect(installs, name).toBeGreaterThan(1_000_000);
+      expect(html).toContain(`href="https://packagist.org/packages/voku/${name.toLowerCase()}"`);
+    }
+    // Work for employers has no public source, so it is told without figures.
+    const internal = [...CV_2026.experience.flatMap(({ bullets }) => bullets), ...CV_2026.enterpriseWork.map(({ text }) => text)];
+    expect(internal.length).toBeGreaterThan(15);
+    for (const text of internal) expect(text[locale]).not.toMatch(/\d|%/);
+  });
+
+  it("counts the installations on one day, no later than the last change", () => {
+    const { asOf, installs } = CV_2026.packagist;
+    expect(asOf <= CV_2026.updated).toBe(true);
+    expect(CV_2026.libraries.reduce((sum, library) => sum + library.installs, 0)).toBeLessThan(installs);
+  });
+
+  it.each(["de", "en"] as const)("tells every case study with its problem, decision, implementation, outcome and limitations, %s", (locale) => {
+    expect(CV_2026.caseStudies).toHaveLength(2);
+    expect(CASE_STUDY_PARTS).toEqual(["problem", "decision", "implementation", "outcome", "limits"]);
+    const { text } = readable(HTML.cv[locale]);
+    const parts = CV_TEXTS[locale].caseStudyParts;
+    for (const study of CV_2026.caseStudies) {
+      const story = CASE_STUDY_PARTS.map((part) => `${parts[part]} ${study[part][locale]}`).join(" ");
+      expect(study.sources.length).toBeGreaterThan(0);
+      const evidence = study.sources.map(({ label }) => label[locale]).join(" ");
+      expect(text).toContain(`${study.title[locale]} ${study.context[locale]} ${story} ${CV_TEXTS[locale].sources} ${evidence}`);
+    }
+    for (const { title, company, text: description } of CV_2026.enterpriseWork) expect(text).toContain(`${title[locale]} ${company} ${description[locale]}`);
   });
 
   it("carries no hidden text and no invented facts", () => {
