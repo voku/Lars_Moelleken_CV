@@ -148,8 +148,13 @@ describe("the CV", () => {
     const html = HTML.cv[locale];
     const numbers = /<dl[^>]*>([\s\S]*?)<\/dl>/.exec(html.slice(html.indexOf('id="impact"')))![1]!.split("</dt>").slice(1);
     expect(numbers).toHaveLength(4);
-    const evidence = ["packagist.org/packages/voku/", "github.com/laravel/framework/blob/v7.0.0/composer.json", "github.com/voku/portable-utf8/blob/", "github.com/voku/agent-loop/pull/2062"];
-    numbers.forEach((card, index) => expect(card).toContain(`href="https://${evidence[index]}`));
+    const evidence = [
+      "https://packagist.org/packages/voku/",
+      "https://github.com/laravel/framework/blob/v7.0.0/composer.json#L45",
+      "https://github.com/voku/portable-utf8/blob/aad85b77ccb769a76d11af9353aa1f30ed1dc3a4/.github/workflows/ci.yml#L21-L34",
+      "https://github.com/voku/agent-loop/pull/2062",
+    ];
+    numbers.forEach((card, index) => expect(card).toContain(`href="${evidence[index]}"`));
     for (const { name, installs } of CV_2026.libraries) {
       expect(installs, name).toBeGreaterThan(1_000_000);
       expect(html).toContain(`href="https://packagist.org/packages/voku/${name.toLowerCase()}"`);
