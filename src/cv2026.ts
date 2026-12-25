@@ -98,7 +98,7 @@ export const CV_2026 = {
     },
     summary: {
       de: "Seit 2007 arbeite ich beruflich in der IT: erst mit Linux-Servern, dann in der Backend-Entwicklung, heute mit Identitäts- und Berechtigungssystemen in Unternehmen, dazu seit 2013 als Maintainer von Open-Source-Bibliotheken. Ich modernisiere schrittweise statt mit einem Neubau, prüfe Änderungen automatisch und senke so Aufwand und Risiko jeder weiteren Änderung. Für die Arbeit mit Coding-Agenten gelten dieselben Regeln: an echten Aufgaben messen, feste Prüfungen einbauen und nur behalten, was nachweislich hilft.",
-      en: "I have worked in IT since 2007: first with Linux servers, then in backend development, today with identity and access systems for enterprises, and since 2013 also as a maintainer of open-source libraries. I modernize step by step instead of rebuilding, verify changes automatically, and so lower the cost and risk of every change that follows. The same rules apply to my work with coding agents: measure on real tasks, build in deterministic checks, and keep only what demonstrably helps.",
+      en: "I have worked professionally in IT since 2007: first with Linux servers, then in backend development, today with identity and access systems for enterprises, and since 2013 also as a maintainer of open-source libraries. I modernize step by step instead of rebuilding, verify changes automatically, and so lower the cost and risk of every change that follows. The same rules apply to my work with coding agents: measure on real tasks, build in deterministic checks, and keep only what demonstrably helps.",
     },
     principles: [
       {
@@ -234,7 +234,7 @@ export const CV_2026 = {
     {
       period: "02/2023 - 08/2023",
       company: "IONOS SE",
-      title: { de: "PHP Developer", en: "PHP Developer" },
+      title: { de: "Senior Developer", en: "Senior Developer" },
       bullets: [
         {
           de: "Modernisierung einer über viele Jahre gewachsenen Codebase durch verbessertes Autoloading, präzise PHPDocs, PHPStan und automatisierte CI-Prüfungen.",
@@ -277,7 +277,7 @@ export const CV_2026 = {
     {
       period: "08/2011 - 05/2017",
       company: "menadwork kommunikation GmbH",
-      title: { de: "Full Stack Developer", en: "Full Stack Developer" },
+      title: { de: "Full Stack Developer / Team Lead", en: "Full Stack Developer / Team Lead" },
       bullets: [
         {
           de: "Entwicklung eines internen CMS für die Anforderungen der Agentur.",

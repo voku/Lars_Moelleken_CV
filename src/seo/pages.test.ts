@@ -131,9 +131,14 @@ describe("the CV", () => {
     const { de, en } = { de: readable(HTML.cv.de).text, en: readable(HTML.cv.en).text };
     expect(de).not.toMatch(/20\+|über 20 Jahre/);
     expect(en).not.toMatch(/20\+|over 20 years/i);
-    // Figures without a source, and a leading position that no entry of the experience names.
-    expect(`${de} ${en}`).not.toMatch(/(?:~|rund |around )20 |10[.,]000|Millionen Artikel|million product|Team ?Lead|6[.,]000\+/i);
-    for (const [locale, text] of [["de", de], ["en", en]] as const) expect(text.split(CV_2026.person.summary[locale])).toHaveLength(2);
+    // Figures without a source.
+    expect(`${de} ${en}`).not.toMatch(/(?:~|rund |around )20 |10[.,]000|Millionen Artikel|million product|6[.,]000\+/i);
+    for (const [locale, text] of [["de", de], ["en", en]] as const) {
+      expect(text.split(CV_2026.person.summary[locale])).toHaveLength(2);
+      // The leading position belongs to one job only.
+      expect(text.split("Team Lead")).toHaveLength(2);
+      expect(text).toContain("Full Stack Developer / Team Lead menadwork kommunikation GmbH");
+    }
   });
 
   it("stays readable for programs that remove the tags and ignore the design", () => {
