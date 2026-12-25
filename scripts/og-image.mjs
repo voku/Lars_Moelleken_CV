@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 
 const PICTURES = [
-  { file: "og-image.png", title: "Lars Moelleken", subtitle: "Senior PHP Developer &amp; Software Architect", details: "PHP 8 · PHPStan max · Legacy Modernization · Agent Engineering", address: "voku.github.io/Lars_Moelleken_CV" },
+  { file: "og-image.png", title: "Lars Moelleken", subtitle: "Senior Software Engineer &amp; PHP Architect", details: "Making complex software systems safe to change.", address: "voku.github.io/Lars_Moelleken_CV" },
   { file: "og-check-de.png", title: "CV-Check", subtitle: "Versteckten Text in Lebensläufen finden", details: "PDF und HTML · kostenlos · die Datei bleibt auf Ihrem Gerät", address: "voku.github.io/Lars_Moelleken_CV/check" },
   { file: "og-check-en.png", title: "CV Check", subtitle: "Find hidden text in CVs and résumés", details: "PDF and HTML · free · the file stays on your device", address: "voku.github.io/Lars_Moelleken_CV/en/check" },
 ];

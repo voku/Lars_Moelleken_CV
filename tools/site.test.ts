@@ -4,6 +4,7 @@ import path from "node:path";
 import type { BrowserContextOptions, Page } from "playwright";
 import { build, preview, type PreviewServer } from "vite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { CV_2026 } from "../src/cv2026";
 import { PAGES } from "../src/seo/pages";
 import { openBrowserHost, ROOT, type BrowserHost } from "./browserHost";
 import { inspectFile } from "./inspectFile";
@@ -90,10 +91,7 @@ describe.concurrent("the site in a browser", () => {
     });
   });
 
-  it.each([
-    [PATHS[0]!, "PHP- & Software-Architekt · Agent-Engineering"],
-    [PATHS[1]!, "PHP & Software Architect · Agent Engineering"],
-  ])("%s answers AI assistants in the browser only with what it shows", async (path, role) => {
+  it.each(PATHS.slice(0, 2))("%s answers AI assistants in the browser only with what it shows", async (path) => {
     // Stands in for the browser's own interface, which is still switched off in most browsers.
     const standIn = () => {
       const tools: Tool[] = [];
@@ -112,7 +110,7 @@ describe.concurrent("the site in a browser", () => {
           shown: [document.body.innerText, ...[...document.links].map(({ href }) => href), document.querySelector("time")!.dateTime].join("\n").replace(/\s+/g, " "),
         };
       });
-      expect(answers[0]!.slice(0, 2)).toEqual(["Lars Moelleken", role]);
+      expect(answers[0]!.slice(0, 2)).toEqual([CV_2026.person.name, CV_2026.person.headline]);
       for (const answer of answers) {
         expect(answer.length).toBeGreaterThan(3);
         for (const value of answer) expect(shown).toContain(value);
@@ -138,6 +136,23 @@ describe.concurrent("the site in a browser", () => {
     });
     const result = await inspectFile(host, new TextEncoder().encode(html));
     expect(result).toMatchObject({ kind: "html", hidden: [] });
+  });
+
+  it.each([[PATHS[0]!, "de"], [PATHS[1]!, "en"]] as const)("%s prints as a PDF with the same text and nothing hidden", async (path, locale) => {
+    const [data, shown] = await visit(path, {}, async (page) => [
+      await page.pdf({ preferCSSPageSize: true }),
+      await page.locator("h1, h2, h3, h4, dt, dd, main p, main li:not(nav li)").evaluateAll((elements) => elements.filter((element) => !element.querySelector("h3, h4, p, li, dt")).map((element) => element.textContent)),
+    ] as const);
+    const result = await inspectFile(host, data);
+    if ("problem" in result) throw new Error(result.problem);
+    expect(result).toMatchObject({ kind: "pdf", hidden: [], limits: [] });
+    // Lines end elsewhere on paper, and a word may be split at its hyphen.
+    const letters = (text: string) => text.replace(/\s+/g, "");
+    const printed = letters(result.visibleText);
+    expect(shown.length).toBeGreaterThan(100);
+    expect(shown.filter((text) => !printed.includes(letters(text)))).toEqual([]);
+    expect(printed).toContain(CV_2026.person.email);
+    expect(printed).toContain(letters(CV_2026.person.lead[locale]));
   });
 
   it("checks a file and finds the hidden texts of the example", async () => {

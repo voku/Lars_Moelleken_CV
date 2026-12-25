@@ -37,7 +37,8 @@
     url("/header-standard-mobile.svg");
   background-size: cover;
   background-position: center;
-  opacity: 0.95;
+  /* Faint enough to read the text in front of it without effort. */
+  opacity: 0.35;
 }
 
 @media (min-width: 768px) {
@@ -127,16 +128,108 @@
 }
 
 /* ────────────────────────────────────────────────────────────────
-   Printing: keeps the dark boxes readable and entries in one piece
+   Printing: the CV as a compact document in black on white. It has
+   the same text as the page, only links within the page are missing
    ──────────────────────────────────────────────────────────────── */
 @media print {
-  body {
-    print-color-adjust: exact;
+  @page {
+    size: A4;
+    margin: 12mm 15mm;
+  }
+
+  /* All sizes on the page follow this one. */
+  html {
+    font-size: 12.25px;
   }
 
   nav,
-  .language-switch {
-    display: none;
+  .language-switch,
+  .page-header-backdrop,
+  h2 svg,
+  .page-header a svg {
+    display: none !important;
+  }
+
+  .landing-shell,
+  .page-header,
+  #contact {
+    background: none;
+  }
+
+  .page-header,
+  .page-header > div,
+  .landing-shell main > div {
+    max-width: none;
+    padding: 0;
+  }
+
+  .page-header {
+    border: 0;
+  }
+
+  /* The buttons of the header, as the contact line of the document. */
+  .page-header a {
+    border: 0;
+    padding: 0;
+    text-decoration: underline;
+  }
+
+  .page-header a + a {
+    margin-left: 0.5rem;
+  }
+
+  .page-header div:has(> a) {
+    margin-top: 1rem;
+  }
+
+  .landing-shell main > div {
+    padding-top: 1.75rem;
+  }
+
+  .landing-shell main > div > * {
+    margin-block: 0 1.75rem;
+  }
+
+  h2 {
+    margin-bottom: 0.75rem !important;
+    border-bottom: 1px solid #cbd5e1;
+    padding-bottom: 0.25rem;
+    font-size: 1.5rem !important;
+  }
+
+  /* Boxes on the screen, plain text on paper. */
+  .landing-shell main .shadow-sm {
+    border: 0;
+    border-radius: 0;
+    padding: 0;
+    box-shadow: none;
+  }
+
+  .landing-shell dl.mt-5 > * {
+    margin-block: 0 0.4rem;
+  }
+
+  /* Without their boxes, columns need more room between them. */
+  .landing-shell main .grid {
+    column-gap: 2.5rem;
+  }
+
+  #contact {
+    margin-top: 2rem;
+    padding: 0;
+    text-align: left;
+    color: #1a1a1a;
+  }
+
+  #contact ul {
+    max-width: none;
+    justify-content: flex-start;
+    color: inherit;
+  }
+
+  #contact p {
+    margin-top: 0.75rem;
+    color: inherit;
   }
 
   h2,
@@ -144,7 +237,11 @@
     break-after: avoid;
   }
 
-  article,
+  h3 + p {
+    break-before: avoid;
+    break-after: avoid;
+  }
+
   li,
   dl > div {
     break-inside: avoid;
